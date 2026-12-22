@@ -83,13 +83,20 @@
       <p>Install the toolchain and confirm versions. Pinned versions avoid "works on my machine" differences with CI.</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>uv --version             # uv 0.14.0 (same as CI and the Dockerfile)
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># uv is the Python package manager; check you have the pinned version</span>
+uv --version             <span class="c"># uv 0.14.0 (same as CI and the Dockerfile)</span>
+<span class="c"># download a private copy of Python 3.12 for this project</span>
 uv python install 3.12
-cd python &amp;&amp; uv sync     # creates .venv from uv.lock (dev dependencies included)
+<span class="c"># "uv sync" installs every library the project needs, exactly as listed in the lock file</span>
+cd python &amp;&amp; uv sync     <span class="c"># creates .venv from uv.lock (dev dependencies included)</span>
+<span class="c"># confirm Docker (runs containers) and Docker Compose (starts several at once) are installed</span>
 docker version &amp;&amp; docker compose version</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>java -version            # 21 (Temurin recommended)
-mvn -v                   # Maven 3.9+
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># check the Java version and the Maven build tool version</span>
+java -version            <span class="c"># 21 (Temurin recommended)</span>
+mvn -v                   <span class="c"># Maven 3.9+</span>
+<span class="c"># download every library up front; -B = batch mode (no colours/prompts), -q = quiet output</span>
 cd java &amp;&amp; mvn -B -q dependency:go-offline
+<span class="c"># confirm Docker (runs containers) and Docker Compose (starts several at once) are installed</span>
 docker version &amp;&amp; docker compose version</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> every command prints a version; <code>uv sync</code> / <code>dependency:go-offline</code> finish without errors.</p>
@@ -100,29 +107,39 @@ docker version &amp;&amp; docker compose version</code></pre></div>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># python/src/bootcamp/domain/models.py (excerpt)
+<span class="c"># a fixed list of allowed choices; StrEnum means each choice IS a plain string,</span>
+<span class="c"># so it turns into "cosine" etc. in JSON with no extra conversion</span>
 class SimilarityMetric(StrEnum):
     COSINE = "cosine"
     DOT = "dot"
     EUCLIDEAN = "euclidean"
 
 
+<span class="c"># frozen=True: the object can't be changed after it is created (a safe "value object");</span>
+<span class="c"># slots=True: Python stores the fields more compactly and rejects misspelled attributes</span>
 @dataclass(frozen=True, slots=True)
 class ConfidenceInterval:
+    <span class="c"># the average, plus the low and high ends of the range we believe the true value lies in</span>
     mean: float
     lower: float
     upper: float
+    <span class="c"># how sure we are, e.g. 0.95 = 95% confidence</span>
     confidence: float
     ...</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// java/src/main/java/com/ragcourse/bootcamp/domain/model/SimilarityMetric.java
+<span class="c">// an enum is a fixed list of allowed choices - nothing else can be passed in</span>
 public enum SimilarityMetric {
     COSINE,
     DOT,
     EUCLIDEAN;
 
+    <span class="c">// turn the lowercase text from JSON ("cosine") into the enum value (COSINE)</span>
+    <span class="c">// Locale.ROOT = use neutral casing rules so it works the same on every computer</span>
     public static SimilarityMetric fromWireValue(String value) {
         return valueOf(value.toUpperCase(Locale.ROOT));
     }
 
+    <span class="c">// the reverse: turn the enum value back into the lowercase text sent "over the wire"</span>
     public String wireValue() {
         return name().toLowerCase(Locale.ROOT);
     }
@@ -136,8 +153,10 @@ public enum SimilarityMetric {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python
+<span class="c"># run only the batch and retry test files; -v (verbose) prints each test name and its result</span>
 uv run pytest tests/unit/test_services.py tests/unit/test_retry.py -v</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>cd java
+<span class="c"># run only these two test classes; -Dtest picks which tests to run instead of all of them</span>
 mvn -B test -Dtest='BatchChatServiceTest,RetrierTest'</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> all tests pass; you can point to the line where the semaphore is acquired (<code>async with semaphore</code> / <code>permits.acquire()</code>).</p>
@@ -146,20 +165,30 @@ mvn -B test -Dtest='BatchChatServiceTest,RetrierTest'</code></pre></div>
       <p>Start a service and call it with <code>curl</code>; observe status codes, the <code>X-Request-ID</code> header and RFC 9457 problem details.</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python &amp;&amp; uv run uvicorn bootcamp.main:create_app --factory --reload   # :8000
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># start the web server; --factory = call create_app() to build it, --reload = restart on code edits</span>
+cd python &amp;&amp; uv run uvicorn bootcamp.main:create_app --factory --reload   <span class="c"># :8000</span>
+<span class="c"># in a second terminal: -s = no progress bar, -i = also print status line and headers;</span>
+<span class="c"># -H sets a header (we're sending JSON), -d is the request body. A valid message:</span>
 curl -si localhost:8000/chat -H 'content-type: application/json' -d '{"message":"hi"}'
+<span class="c"># an empty message breaks the rules, so expect a 422 error in "problem details" format</span>
 curl -si localhost:8000/chat -H 'content-type: application/json' -d '{"message":""}'</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>cd java &amp;&amp; mvn spring-boot:run                                          # :8080
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># build and start the Spring Boot web server (it keeps running in this terminal)</span>
+cd java &amp;&amp; mvn spring-boot:run                                          <span class="c"># :8080</span>
+<span class="c"># in a second terminal: -s = no progress bar, -i = also print status line and headers;</span>
+<span class="c"># -H sets a header (we're sending JSON), -d is the request body. A valid message:</span>
 curl -si localhost:8080/chat -H 'content-type: application/json' -d '{"message":"hi"}'
+<span class="c"># an empty message breaks the rules, so expect a 422 error in "problem details" format</span>
 curl -si localhost:8080/chat -H 'content-type: application/json' -d '{"message":""}'</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> <code>200</code> with <code>{"reply":"Echo: hi","provider":"fake",...}</code>, then <code>422</code> with <code>content-type: application/problem+json</code>; both responses carry <code>X-Request-ID</code>.</p>
 
       <h3 id="step-5">Step 5 - Numerics</h3>
       <p>Compute a bootstrap confidence interval (<a href="02-math-foundations.html">chapter 2</a>) and check reproducibility with a seed.</p>
-      <pre><code>curl -s localhost:8000/statistics/bootstrap-ci -H 'content-type: application/json' \
+      <pre><code><span class="c"># ask for a 95% confidence range around the average of six scores, built by re-sampling them</span>
+<span class="c"># 2000 times; a fixed "seed" makes the random re-sampling repeat identically every run</span>
+curl -s localhost:8000/statistics/bootstrap-ci -H 'content-type: application/json' \
   -d '{"values":[0.71,0.64,0.80,0.77,0.69,0.73],"confidence":0.95,"resamples":2000,"seed":42}'
-# repeat against :8080 - the mean matches exactly; the bounds are close but not identical (different RNGs)</code></pre>
+<span class="c"># repeat against :8080 - the mean matches exactly; the bounds are close but not identical (different RNGs)</span></code></pre>
       <p class="expected"><strong>Expected result:</strong> <code>lower &lt;= mean &lt;= upper</code>; repeating with the same seed on the same service gives identical bounds.</p>
 
       <h3 id="step-6">Step 6 - Testing (unit tests with fakes)</h3>
@@ -167,17 +196,23 @@ curl -si localhost:8080/chat -H 'content-type: application/json' -d '{"message":
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># python/tests/unit/test_vector_math.py - add:
+<span class="c"># pytest runs every function whose name starts with test_; the name says what we expect</span>
 def test_cosine_of_a_vector_with_itself_is_one() -&gt; None:
+    <span class="c"># pytest.approx allows a tiny rounding difference, since decimals are never exactly 1.0</span>
     assert similarity([3.0, 4.0], [3.0, 4.0], SimilarityMetric.COSINE) == pytest.approx(1.0)
 
+<span class="c"># then, in the terminal, run just that file; -q = quiet, short summary</span>
 uv run pytest tests/unit/test_vector_math.py -q</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// java/src/test/java/com/ragcourse/bootcamp/domain/service/VectorMathTest.java - add:
+<span class="c">// @Test tells JUnit "this method is a test - run it"</span>
 @Test
 void cosineOfAVectorWithItselfIsOne() {
+    <span class="c">// isCloseTo(..., within(1e-12)) allows a tiny rounding error instead of demanding exactly 1.0</span>
     assertThat(VectorMath.similarity(new double[] {3, 4}, new double[] {3, 4}, SimilarityMetric.COSINE))
             .isCloseTo(1.0, within(1e-12));
 }
 
+<span class="c"># then, in the terminal, run only this test class</span>
 mvn -B test -Dtest=VectorMathTest</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> your new test passes, and fails if you temporarily break <code>cosine</code> (try it - a test you never saw fail proves nothing).</p>
@@ -187,25 +222,36 @@ mvn -B test -Dtest=VectorMathTest</code></pre></div>
         (<a href="07-llm-basics.html">chapter 7</a>).</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker compose --profile local-llm up -d ollama
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># start the optional Ollama container (a local LLM server) in the background (-d)</span>
+docker compose --profile local-llm up -d ollama
+<span class="c"># download the llama3.2 model into that container (one-time, a few GB)</span>
 docker compose exec ollama ollama pull llama3.2
 cd python
+<span class="c"># env vars switch from the fake LLM to Ollama, which speaks the OpenAI API format</span>
 BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_BASE_URL=http://localhost:11434/v1 \
   uv run uvicorn bootcamp.main:create_app --factory
+<span class="c"># in a second terminal, ask the real model a question</span>
 curl -s localhost:8000/chat -H 'content-type: application/json' -d '{"message":"Define RAG in one sentence."}'</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>docker compose --profile local-llm up -d ollama
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># start the optional Ollama container (a local LLM server) in the background (-d)</span>
+docker compose --profile local-llm up -d ollama
+<span class="c"># download the llama3.2 model into that container (one-time, a few GB)</span>
 docker compose exec ollama ollama pull llama3.2
 cd java
+<span class="c"># env vars switch from the fake LLM to Ollama, which speaks the OpenAI API format</span>
 BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_BASE_URL=http://localhost:11434/v1 mvn spring-boot:run
+<span class="c"># in a second terminal, ask the real model a question</span>
 curl -s localhost:8080/chat -H 'content-type: application/json' -d '{"message":"Define RAG in one sentence."}'</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> a real sentence with <code>"provider":"openai"</code> and <code>"model":"llama3.2"</code>; stopping Ollama makes the same call return <code>503</code>.</p>
 
       <h3 id="step-8">Step 8 - Tensor basics</h3>
       <p>Compare embeddings-like vectors with each metric and relate the results to the formulas in <a href="08-numerics-tensors.html">chapter 8</a>.</p>
-      <pre><code>for m in cosine dot euclidean; do
+      <pre><code><span class="c"># loop: run the same request three times, once per metric ($m holds the current metric name)</span>
+<span class="c"># b is a double of a, so it points the same way but is twice as long</span>
+for m in cosine dot euclidean; do
   curl -s localhost:8000/vectors/similarity -H 'content-type: application/json' \
     -d "{\"a\":[1,2,3],\"b\":[2,4,6],\"metric\":\"$m\"}"; echo
+<span class="c"># "echo" above just adds a line break so each answer prints on its own line</span>
 done</code></pre>
       <p class="expected"><strong>Expected result:</strong> cosine <code>1.0</code> (same direction), dot <code>28.0</code>, euclidean <code>3.7416...</code> (<code>sqrt(14)</code>); identical values from <code>:8080</code>.</p>
 
@@ -214,18 +260,24 @@ done</code></pre>
         wired in the composition root (<a href="09-architecture.html">chapter 9</a>).</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>src/bootcamp/
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c note">// folder map: each line is a file or folder, then what it is responsible for</span>
+<span class="c note">// a request flows top to bottom: HTTP layer -> business rules -> port -> adapter</span>
+src/bootcamp/
   api/routes/chat.py          HTTP: validation, status codes, SSE
   domain/services.py          ChatService, BatchChatService (use cases)
   domain/ports.py             LlmClient (Protocol)
   infrastructure/llm/         fake.py, openai_compatible.py (adapters)
+<span class="c note">// the composition root is the one place that picks and connects the concrete parts</span>
   container.py, main.py       composition root: create_app(settings)
   core/config.py              Settings (BOOTCAMP_* env vars)</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>com/ragcourse/bootcamp/
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c note">// package map: each line is a file or folder, then what it is responsible for</span>
+<span class="c note">// a request flows top to bottom: HTTP layer -> business rules -> port -> adapter</span>
+com/ragcourse/bootcamp/
   api/ChatController.java             HTTP: validation, status codes, SSE
   domain/service/ChatService.java     use cases (also BatchChatService)
   domain/port/LlmClient.java          port (interface)
   infrastructure/llm/                 FakeLlmClient, SpringAiLlmClient (adapters)
+<span class="c note">// the composition root is the one place that picks and connects the concrete parts</span>
   config/LlmConfiguration.java        composition root (also ServiceConfiguration)
   config/BootcampProperties.java      bootcamp.* / BOOTCAMP_* settings</code></pre></div>
       </div>
@@ -235,8 +287,11 @@ done</code></pre>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python
+<span class="c"># lint (ruff check), formatting check, type check (mypy), then all tests with a coverage report;</span>
+<span class="c"># &amp;&amp; means "only run the next step if the previous one passed"</span>
 uv run ruff check . &amp;&amp; uv run ruff format --check . &amp;&amp; uv run mypy &amp;&amp; uv run pytest --cov</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>cd java
+<span class="c"># compile, run all unit, API and Cucumber BDD tests, then package the app - stops at the first failure</span>
 mvn -B verify</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> Python: 84+ tests pass (plus yours) with coverage above the 85% gate; Java: 72+ tests including 17 Cucumber scenarios, <code>BUILD SUCCESS</code>.</p>
@@ -244,13 +299,21 @@ mvn -B verify</code></pre></div>
       <h3 id="step-11">Step 11 - Dockerize</h3>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker build -t bootcamp-python:local python/
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># build an image from the Dockerfile in python/ and name (tag) it bootcamp-python:local</span>
+docker build -t bootcamp-python:local python/
+<span class="c"># run it in the background (-d), publish the port, delete it when stopped (--rm);</span>
+<span class="c"># --read-only locks the file system, with a scratch area in memory at /tmp (--tmpfs)</span>
 docker run --rm -d --name bp -p 8000:8000 --read-only --tmpfs /tmp bootcamp-python:local
-docker inspect --format '{{.State.Health.Status}}' bp     # wait for "healthy"
+docker inspect --format '{{.State.Health.Status}}' bp     <span class="c"># wait for "healthy"</span>
+<span class="c"># "id" shows which user runs the app (should not be root), then remove the container</span>
 docker exec bp id &amp;&amp; docker rm -f bp</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>docker build -t bootcamp-java:local java/
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># build an image from the Dockerfile in java/ and name (tag) it bootcamp-java:local</span>
+docker build -t bootcamp-java:local java/
+<span class="c"># run it in the background (-d), publish the port, delete it when stopped (--rm);</span>
+<span class="c"># --read-only locks the file system, with a scratch area in memory at /tmp (--tmpfs)</span>
 docker run --rm -d --name bj -p 8080:8080 --read-only --tmpfs /tmp bootcamp-java:local
-docker inspect --format '{{.State.Health.Status}}' bj     # wait for "healthy"
+docker inspect --format '{{.State.Health.Status}}' bj     <span class="c"># wait for "healthy"</span>
+<span class="c"># "id" shows which user runs the app (should not be root), then remove the container</span>
 docker exec bj id &amp;&amp; docker rm -f bj</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> status <code>healthy</code>, <code>uid=10001(app)</code>; a second build after editing only source code reuses the dependency layers (<code>CACHED</code> in the build output).</p>
@@ -258,33 +321,44 @@ docker exec bj id &amp;&amp; docker rm -f bj</code></pre></div>
       <h3 id="step-12">Step 12 - Compose and cross-language BDD</h3>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker compose up --build --wait
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># build and start both services; --wait returns only once both report "healthy"</span>
+docker compose up --build --wait
 cd python
+<span class="c"># run the shared BDD scenarios against the Python service, then against the Java one;</span>
+<span class="c"># -p no:cacheprovider stops pytest writing a cache folder</span>
 BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd -p no:cacheprovider
 BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd -p no:cacheprovider</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>docker compose up --build --wait
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># build and start both services; --wait returns only once both report "healthy"</span>
+docker compose up --build --wait
 cd java
+<span class="c"># run the shared Cucumber scenarios against the Java service, then against the Python one;</span>
+<span class="c"># failIfNoSpecifiedTests=false stops Maven failing modules that have no matching test</span>
 BOOTCAMP_BASE_URL=http://localhost:8080 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
 BOOTCAMP_BASE_URL=http://localhost:8000 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false</code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> 17 scenarios pass in each of the four combinations; <code>docker compose ps</code> shows both services <code>(healthy)</code>.</p>
 
       <h3 id="step-13">Step 13 - CI</h3>
-      <pre><code>git switch -c lab0/&lt;your-name&gt;
+      <pre><code><span class="c"># create a new branch (-c) for your work and switch to it</span>
+git switch -c lab0/&lt;your-name&gt;
+<span class="c"># stage every changed file (-A) and save them as one commit with a message</span>
 git add -A &amp;&amp; git commit -m "lab0: add cosine self-similarity tests"
-git push -u origin lab0/&lt;your-name&gt;      # then open a pull request</code></pre>
+<span class="c"># upload the branch; -u remembers the remote so later "git push" needs no arguments</span>
+git push -u origin lab0/&lt;your-name&gt;      <span class="c"># then open a pull request</span></code></pre>
       <p class="expected"><strong>Expected result:</strong> the <code>module-00-bootcamp</code> workflow runs <code>python</code> and <code>java</code> in parallel, then
         <code>acceptance</code>, all green; <code>publish</code> is skipped on a pull request (<a href="12-cicd-deploy.html">chapter 12</a>).</p>
 
       <h3 id="step-14">Step 14 - Deploy</h3>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># after merge to main, run the published image by its commit SHA
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># after merge to main, run the published image by its commit SHA</span>
+<span class="c"># (the SHA tag pins one exact build, so you run precisely what CI tested)</span>
 docker run --rm -p 8000:8000 ghcr.io/&lt;owner&gt;/rag-course-bootcamp-python:&lt;git-sha&gt;
-# then deploy that image to one platform from chapter 12 (e.g. Cloud Run or App Runner)</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code># after merge to main, run the published image by its commit SHA
+<span class="c"># then deploy that image to one platform from chapter 12 (e.g. Cloud Run or App Runner)</span></code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># after merge to main, run the published image by its commit SHA</span>
+<span class="c"># (the SHA tag pins one exact build, so you run precisely what CI tested)</span>
 docker run --rm -p 8080:8080 ghcr.io/&lt;owner&gt;/rag-course-bootcamp-java:&lt;git-sha&gt;
-# then deploy that image to one platform from chapter 12 (note: PORT is honoured)</code></pre></div>
+<span class="c"># then deploy that image to one platform from chapter 12 (note: PORT is honoured)</span></code></pre></div>
       </div>
       <p class="expected"><strong>Expected result:</strong> a public HTTPS URL whose <code>/health</code> returns <code>{"status":"UP",...}</code>, and the shared BDD suite passes against it with <code>BOOTCAMP_BASE_URL=&lt;that URL&gt;</code>.</p>
 
@@ -295,47 +369,63 @@ docker run --rm -p 8080:8080 ghcr.io/&lt;owner&gt;/rag-course-bootcamp-java:&lt;
       <h3 id="ex-a">A. Python async client: 100 prompts, bounded concurrency, retries</h3>
       <p>Send 100 prompts to <code>POST /chat</code> with at most <em>k</em> in flight, retrying 503 responses with full-jitter backoff. Report
         throughput (requests/second) and p50/p95 latency for k = 1, 4, 16.</p>
-      <pre><code># starter sketch (python/clients/load_chat.py - you create this file)
+      <pre><code><span class="c"># starter sketch (python/clients/load_chat.py - you create this file)</span>
 import asyncio, random, time
+<span class="c"># httpx2 is the HTTP client library; its AsyncClient can wait on many requests at once</span>
 import httpx2
 
+<span class="c"># send one prompt and return how many seconds it took</span>
 async def send(client: httpx2.AsyncClient, sem: asyncio.Semaphore, msg: str) -&gt; float:
+    <span class="c"># the semaphore is a pass with k slots: wait here until a slot is free, give it back after</span>
     async with sem:
+        <span class="c"># up to 3 tries (attempt = 1, 2, 3)</span>
         for attempt in range(1, 4):
             start = time.perf_counter()
             r = await client.post("/chat", json={"message": msg})
+            <span class="c"># 503 = "busy, try later": retry it. Any other error is raised; success returns the time</span>
             if r.status_code != 503:
                 r.raise_for_status()
                 return time.perf_counter() - start
+            <span class="c"># full-jitter backoff: wait a random time between 0 and a cap that doubles each try</span>
             await asyncio.sleep(random.uniform(0, 0.05 * 2 ** (attempt - 1)))
         raise RuntimeError(f"gave up on {msg!r}")
 
 async def main(k: int) -&gt; None:
+    <span class="c"># allow at most k requests in flight at the same time</span>
     sem = asyncio.Semaphore(k)
+    <span class="c"># one shared client reuses connections; "async with" closes it cleanly at the end</span>
     async with httpx2.AsyncClient(base_url="http://localhost:8000", timeout=30) as client:
+        <span class="c"># TaskGroup starts all 100 tasks and waits until every one has finished (or one fails)</span>
         async with asyncio.TaskGroup() as tg:
             tasks = [tg.create_task(send(client, sem, f"prompt {i}")) for i in range(100)]
-    ...  # compute throughput and percentiles from [t.result() for t in tasks]</code></pre>
+    ...  <span class="c"># compute throughput and percentiles from [t.result() for t in tasks]</span></code></pre>
 
       <h3 id="ex-b">B. Java client: virtual threads and a Semaphore</h3>
       <p>Implement the same client in Java using <code>java.net.http.HttpClient</code>,
         <code>Executors.newVirtualThreadPerTaskExecutor()</code> and a <code>Semaphore</code>. Compare lines of code and throughput with exercise A
         against <em>both</em> services and explain the results.</p>
-      <pre><code>// starter sketch (java/clients/LoadChat.java - you create this file; run with: java LoadChat.java)
+      <pre><code><span class="c">// starter sketch (java/clients/LoadChat.java - you create this file; run with: java LoadChat.java)</span>
+<span class="c">// one shared HTTP client for all requests (plain HTTP/1.1, which the local servers speak)</span>
 var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+<span class="c">// a semaphore is a pass with k slots: at most k requests can be in flight at once</span>
 var permits = new Semaphore(k);
+<span class="c">// a virtual thread is a very cheap thread, so one per request is fine;</span>
+<span class="c">// try-with-resources waits for all of them to finish, then shuts the executor down</span>
 try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    <span class="c">// submit 100 jobs (i = 0..99); each Future is a "receipt" for that job's result later</span>
     List&lt;Future&lt;Duration&gt;&gt; futures = IntStream.range(0, 100)
             .mapToObj(i -&gt; executor.submit(() -&gt; {
+                <span class="c">// wait here until a slot is free</span>
                 permits.acquire();
                 try {
-                    return sendWithRetry(http, "prompt " + i);   // retry on 503 with full jitter
+                    return sendWithRetry(http, "prompt " + i);   <span class="c">// retry on 503 with full jitter</span>
                 } finally {
+                    <span class="c">// always hand the slot back, even if the request failed</span>
                     permits.release();
                 }
             }))
             .toList();
-    ...  // collect latencies, compute throughput and percentiles
+    ...  <span class="c">// collect latencies, compute throughput and percentiles</span>
 }</code></pre>
       <div class="callout theory">
         <strong>What to expect</strong>
@@ -348,7 +438,8 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       <h3 id="ex-c">C. Cross-language: one file format, two producers, one validator</h3>
       <p>Create <code>shared/data/prompts.jsonl</code> (one <code>{"id": ..., "message": ...}</code> object per line). Extend both clients to read it and
         write <code>responses.jsonl</code> with exactly this schema per line:</p>
-      <pre><code>{"id": "p-001", "reply": "Echo: ...", "status": "ok", "attempts": 1, "latency_ms": 12.4, "track": "python"}</code></pre>
+      <pre><code><span class="c note">// one line of responses.jsonl: one JSON object per line, these six fields, these types</span>
+{"id": "p-001", "reply": "Echo: ...", "status": "ok", "attempts": 1, "latency_ms": 12.4, "track": "python"}</code></pre>
       <p>Write one validator (a JSON Schema plus a small script, in either language) and run it on both outputs. The validator must
         reject missing fields, wrong types and an <code>id</code> set that differs from the input.</p>
 

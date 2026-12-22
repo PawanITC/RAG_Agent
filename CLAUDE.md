@@ -41,6 +41,12 @@ This repository is a graduate-level course on RAG and AI agents taught in **both
   pytest-bdd (Python) and Cucumber JVM (Java); both suites must also pass against the other
   language's running container (`BOOTCAMP_BASE_URL`).
 - Explanations must be backed by theory (the why, with formulas where relevant) and code shown
-  on the site must match the real files in `modules/`.
+  on the site must match the real files in `modules/` (added explanatory comments excepted).
+- **Every code block or snippet on the site carries inline comments in plain, layman's terms**
+  explaining what the code does and why — written for a reader who is new to the language.
+  Comment the important lines (aim for roughly one comment per logical step, not per token),
+  using the language's own comment syntax inside `<span class="c">…</span>`. For formats with
+  no comment syntax (JSON, HTTP bodies, command output) use `<span class="c note">…</span>`
+  annotations, which the Copy button strips so copied text stays valid.
 - Verify before claiming done: Python `uv run ruff check . && uv run mypy && uv run pytest`;
   Java `mvn verify`; `docker compose up --build --wait` plus cross-language BDD runs.

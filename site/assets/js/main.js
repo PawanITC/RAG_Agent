@@ -72,7 +72,18 @@
       button.type = "button";
       button.textContent = "Copy";
       button.addEventListener("click", function () {
-        navigator.clipboard.writeText(pre.innerText.replace(/\nCopy$/, "")).then(function () {
+        // Annotations (.note) explain formats that have no comment syntax, such as JSON or
+        // command output; strip them (and lines left empty) so the copied text stays valid.
+        var full = pre.cloneNode(true);
+        full.querySelectorAll(".copy-button").forEach(function (n) { n.remove(); });
+        var bare = full.cloneNode(true);
+        bare.querySelectorAll(".note").forEach(function (n) { n.remove(); });
+        var before = full.textContent.split("\n");
+        var text = bare.textContent.split("\n")
+          .map(function (line) { return line.replace(/\s+$/, ""); })
+          .filter(function (line, i) { return line !== "" || before[i].trim() === ""; })
+          .join("\n");
+        navigator.clipboard.writeText(text).then(function () {
           button.textContent = "Copied";
           setTimeout(function () { button.textContent = "Copy"; }, 1500);
         });

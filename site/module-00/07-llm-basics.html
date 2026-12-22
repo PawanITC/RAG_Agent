@@ -190,22 +190,27 @@
       <div class="two-col">
         <div>
           <span class="code-label">Request</span>
-          <pre><code>POST /v1/chat/completions
+          <pre><code><span class="c note">// Send (POST) to the provider's chat endpoint; the API key goes in the Authorization header</span>
+POST /v1/chat/completions
 Authorization: Bearer $API_KEY
 Content-Type: application/json
+<span class="c note">// A blank line separates the headers from the JSON body</span>
 
 {
   "model": "llama3.2",
+<span class="c note">// The conversation so far: a "system" instruction, then the user's message</span>
   "messages": [
     {"role": "system", "content": "be brief"},
     {"role": "user", "content": "hello"}
   ],
+<span class="c note">// false = send the whole answer at once instead of piece by piece</span>
   "stream": false
 }</code></pre>
         </div>
         <div>
           <span class="code-label">Response (abridged)</span>
-          <pre><code>{
+          <pre><code><span class="c note">// "choices" holds one or more candidate answers; normally there is just one</span>
+{
   "choices": [
     {
       "index": 0,
@@ -213,9 +218,11 @@ Content-Type: application/json
         "role": "assistant",
         "content": "Hi! How can I help?"
       },
+<span class="c note">// "stop" = the model finished on its own (not cut off by a length limit)</span>
       "finish_reason": "stop"
     }
   ],
+<span class="c note">// How many tokens went in and came out - this is what you are billed for</span>
   "usage": {"prompt_tokens": 18,
             "completion_tokens": 7}
 }</code></pre>
@@ -224,12 +231,14 @@ Content-Type: application/json
 
       <p>With <code>"stream": true</code> the response is an SSE stream. Each event carries a <em>delta</em>, and the
         literal sentinel <code>[DONE]</code> ends the stream:</p>
-      <pre><code>data: {"choices":[{"delta":{"role":"assistant"}}]}
+      <pre><code><span class="c note">// The first event only says who is speaking; later ones each carry a small "delta" of text</span>
+data: {"choices":[{"delta":{"role":"assistant"}}]}
 
 data: {"choices":[{"delta":{"content":"Hel"}}]}
 
 data: {"choices":[{"delta":{"content":"lo"}}]}
 
+<span class="c note">// Not JSON: a fixed end marker meaning "the stream is over"</span>
 data: [DONE]</code></pre>
       <p>This is exactly the stream that <code>tests/unit/test_openai_compatible.py</code> feeds to the Python adapter
         through <code>httpx2.MockTransport</code>, asserting that it yields <code>["Hel", "lo"]</code>.</p>
@@ -246,13 +255,17 @@ data: [DONE]</code></pre>
       <p>You do not need a paid API key for this course. <a href="https://ollama.com">Ollama</a> serves open-weight
         models with an OpenAI-compatible API on port 11434. The module's <code>compose.yaml</code> has an optional
         <code>local-llm</code> profile for it:</p>
-      <pre><code># from modules/00-bootcamp
+      <pre><code><span class="c"># from modules/00-bootcamp</span>
+<span class="c"># Start everything plus the optional Ollama container (a "profile" = an opt-in group of services)</span>
 docker compose --profile local-llm up --build --wait
+<span class="c"># Download the llama3.2 model inside the running ollama container (one-time, a few GB)</span>
 docker compose exec ollama ollama pull llama3.2
 
-# restart both services against the real model
+<span class="c"># restart both services against the real model</span>
+<span class="c"># (setting the variable in front of the command applies it to that command only)</span>
 BOOTCAMP_LLM_PROVIDER=openai docker compose --profile local-llm up --wait
 
+<span class="c"># Ask the same question to the Python service (port 8000) and the Java service (port 8080)</span>
 curl -s localhost:8000/chat -H 'content-type: application/json' \
      -d '{"message":"Explain RAG in one sentence."}'
 curl -s localhost:8080/chat -H 'content-type: application/json' \
@@ -285,38 +298,46 @@ curl -s localhost:8080/chat -H 'content-type: application/json' \
 
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/ports.py
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># src/bootcamp/domain/ports.py</span>
+<span class="c"># A Protocol = a description of the methods a class must have (Python's version of an interface);</span>
+<span class="c"># any class with these methods counts as an LlmClient, no inheritance needed</span>
 class LlmClient(Protocol):
     """A chat-completion capable language model."""
 
+    <span class="c"># @property = read it like a field (client.provider), no parentheses; "..." = no body here</span>
     @property
     def provider(self) -&gt; str: ...
 
     @property
     def model(self) -&gt; str: ...
 
+    <span class="c"># "async" = the caller awaits it, and the server can serve others while the model thinks</span>
     async def complete(self, prompt: ChatPrompt) -&gt; str:
         """Return the full reply. Raises ``TransientLlmError`` or ``LlmError``."""
         ...
 
+    <span class="c"># Returns something you loop over with "async for", getting text pieces as they arrive</span>
     def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
         """Yield the reply in chunks as the model produces them."""
         ...
 
+    <span class="c"># Called at shutdown to close open network connections</span>
     async def aclose(self) -&gt; None:
         """Release network resources."""
         ...</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/port/LlmClient.java
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// src/main/java/com/ragcourse/bootcamp/domain/port/LlmClient.java</span>
+<span class="c">// An interface = a list of methods with no code; each adapter (fake, Spring AI) fills them in</span>
 public interface LlmClient {
 
+    <span class="c">// Which vendor and which model answered, e.g. "openai" / "llama3.2"</span>
     String provider();
 
     String model();
 
-    /** Returns the full reply. Throws TransientLlmException or LlmException. */
+    <span class="c">/** Returns the full reply. Throws TransientLlmException or LlmException. */</span>
     String complete(ChatPrompt prompt);
 
-    /** Returns the reply in chunks as the model produces them. Callers must close the stream. */
+    <span class="c">/** Returns the reply in chunks as the model produces them. Callers must close the stream. */</span>
     Stream&lt;String&gt; stream(ChatPrompt prompt);
 }</code></pre></div>
       </div>
@@ -339,17 +360,21 @@ public interface LlmClient {
       <h2 id="python-adapter">The Python adapter: raw HTTP, nothing hidden</h2>
       <p>The Python track deliberately implements the wire format by hand with <code>httpx2.AsyncClient</code>, so you
         see every byte. Status codes are classified once, in one place:</p>
-      <pre><code># src/bootcamp/infrastructure/llm/openai_compatible.py (abridged)
+      <pre><code><span class="c"># src/bootcamp/infrastructure/llm/openai_compatible.py (abridged)</span>
+<span class="c"># HTTP status codes that mean "temporary problem, trying again later may work"</span>
 _TRANSIENT_STATUS = {408, 409, 429, 500, 502, 503, 504}
 
 
 class OpenAICompatibleLlmClient:
     provider = "openai"
 
+    <span class="c"># The lone "*" means every argument must be passed by name, e.g. model="llama3.2"</span>
     def __init__(self, *, base_url: str, api_key: str, model: str,
                  timeout_seconds: float = 60.0,
                  transport: httpx2.AsyncBaseTransport | None = None) -&gt; None:
         self._model = model
+        <span class="c"># One reusable HTTP client: same base URL, API key header and timeout on every call;</span>
+        <span class="c"># "transport" lets tests plug in a fake network</span>
         self._http = httpx2.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -357,6 +382,7 @@ class OpenAICompatibleLlmClient:
             transport=transport,
         )
 
+    <span class="c"># Build the JSON body: an optional system message first, then the user's message</span>
     def _payload(self, prompt: ChatPrompt, *, stream: bool) -&gt; dict[str, Any]:
         messages = []
         if prompt.system:
@@ -364,6 +390,8 @@ class OpenAICompatibleLlmClient:
         messages.append({"role": "user", "content": prompt.message})
         return {"model": self._model, "messages": messages, "stream": stream}
 
+    <span class="c"># Sort failures in ONE place: temporary ones (worth retrying) vs. permanent ones (not)</span>
+    <span class="c"># @staticmethod = a plain function kept inside the class; it does not use "self"</span>
     @staticmethod
     def _raise_for_status(response: httpx2.Response) -&gt; None:
         if response.is_success:
@@ -374,15 +402,17 @@ class OpenAICompatibleLlmClient:
         raise LlmError(message)
 
     async def complete(self, prompt: ChatPrompt) -&gt; str:
+        <span class="c"># "await" pauses here until the provider answers, without blocking other requests</span>
         try:
             response = await self._http.post(
                 "/chat/completions", json=self._payload(prompt, stream=False)
             )
-        except httpx2.TransportError as exc:  # timeouts, connection errors
+        except httpx2.TransportError as exc:  <span class="c"># timeouts, connection errors</span>
+            <span class="c"># "from exc" keeps the original error attached, which helps when debugging</span>
             raise TransientLlmError(f"provider unreachable: {exc!r}") from exc
         self._raise_for_status(response)
         ...
-        return str(content or "")</code></pre>
+        return str(content or "")                 <span class="c"># an empty answer becomes "" instead of None</span></code></pre>
 
       <div class="callout theory">
         <strong>Why these status codes are "transient"</strong>
@@ -404,30 +434,36 @@ class OpenAICompatibleLlmClient:
         endpoint. Spring Boot auto-configuration builds a <code>ChatClient.Builder</code> from
         <code>spring.ai.openai.*</code> properties; <code>LlmConfiguration</code> wraps it in our adapter only when
         <code>bootcamp.llm.provider=openai</code>.</p>
-      <pre><code>// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/SpringAiLlmClient.java (abridged)
+      <pre><code><span class="c">// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/SpringAiLlmClient.java (abridged)</span>
+<span class="c">// "implements LlmClient" = this class fulfils the port; "final" = nobody may subclass it</span>
 public final class SpringAiLlmClient implements LlmClient {
 
+    <span class="c">// Status codes that mean "temporary problem, a retry may help"</span>
     private static final Set&lt;Integer&gt; TRANSIENT_STATUS = Set.of(408, 409, 429, 500, 502, 503, 504);
 
     @Override
     public String complete(ChatPrompt prompt) {
+        <span class="c">// .call() waits for the whole reply; .content() takes just its text</span>
         try {
             String content = request(prompt).call().content();
             return content == null ? "" : content;
         } catch (RuntimeException e) {
-            throw translate(e);
+            throw translate(e);                           <span class="c">// turn vendor errors into our own error types</span>
         }
     }
 
     @Override
     public Stream&lt;String&gt; stream(ChatPrompt prompt) {
         try {
+            <span class="c">// .stream() gives a reactive Flux; onErrorMap translates errors that happen mid-stream,</span>
+            <span class="c">// and toStream() turns it into a plain Java Stream the port expects</span>
             return request(prompt).stream().content().onErrorMap(SpringAiLlmClient::translate).toStream();
         } catch (RuntimeException e) {
             throw translate(e);
         }
     }
 
+    <span class="c">// Build the request step by step: the user message, plus a system message if one was given</span>
     private ChatClient.ChatClientRequestSpec request(ChatPrompt prompt) {
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt().user(prompt.message());
         if (prompt.system() != null &amp;&amp; !prompt.system().isBlank()) {
@@ -436,24 +472,27 @@ public final class SpringAiLlmClient implements LlmClient {
         return spec;
     }
 
-    /** Walks the cause chain and maps vendor errors to domain errors. */
+    <span class="c">/** Walks the cause chain and maps vendor errors to domain errors. */</span>
     static LlmException translate(Throwable error) {
+        <span class="c">// Errors are often wrapped in other errors; follow getCause() inward to find the real one</span>
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof LlmException domainError) {
                 return domainError;
             }
+            <span class="c">// The provider answered with an HTTP error: temporary or permanent depending on the code</span>
             if (t instanceof OpenAIServiceException http) {
                 String message = "provider returned HTTP " + http.statusCode();
                 return TRANSIENT_STATUS.contains(http.statusCode())
                         ? new TransientLlmException(message, error)
                         : new LlmException(message, error);
             }
+            <span class="c">// Network trouble or timeouts are treated as temporary</span>
             if (t instanceof OpenAIIoException || t instanceof OpenAIRetryableException
                     || t instanceof IOException || t instanceof TimeoutException) {
                 return new TransientLlmException("provider unreachable: " + t.getMessage(), error);
             }
         }
-        return new LlmException("provider error: " + error.getMessage(), error);
+        return new LlmException("provider error: " + error.getMessage(), error);   <span class="c">// anything else</span>
     }
 }</code></pre>
 
@@ -465,15 +504,17 @@ public final class SpringAiLlmClient implements LlmClient {
       </ul>
 
       <p>The relevant configuration in <code>application.yml</code>:</p>
-      <pre><code>spring:
+      <pre><code><span class="c"># Settings Spring AI reads at startup. ${NAME:default} = use environment variable NAME,</span>
+<span class="c"># or the value after the colon if it is not set</span>
+spring:
   ai:
-    openai:                  # any OpenAI-compatible endpoint: OpenAI, Ollama, vLLM, LM Studio ...
+    openai:                  <span class="c"># any OpenAI-compatible endpoint: OpenAI, Ollama, vLLM, LM Studio ...</span>
       api-key: ${BOOTCAMP_LLM_API_KEY:not-set}
       base-url: ${BOOTCAMP_LLM_BASE_URL:http://localhost:11434/v1}
       timeout: ${BOOTCAMP_LLM_TIMEOUT_SECONDS:60}s
-      max-retries: 0         # retries are a domain concern (see Retrier), not hidden in the SDK
+      max-retries: 0         <span class="c"># retries are a domain concern (see Retrier), not hidden in the SDK</span>
       chat:
-        model: ${bootcamp.llm.model}</code></pre>
+        model: ${bootcamp.llm.model}   <span class="c"># reuse our own setting so the model name is defined once</span></code></pre>
 
       <div class="callout warning">
         <strong>Why <code>max-retries: 0</code></strong>
@@ -486,51 +527,60 @@ public final class SpringAiLlmClient implements LlmClient {
 
       <h2 id="calling">Calling the service</h2>
       <p>The HTTP surface is identical in both tracks (shared <code>openapi.yaml</code>):</p>
-      <pre><code># blocking
+      <pre><code><span class="c"># blocking: wait for the whole answer, then print it (Python service, port 8000)</span>
 curl -s localhost:8000/chat -H 'content-type: application/json' \
      -d '{"message": "What is RAG?", "system": "Answer in one sentence."}'
-# {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}
+<span class="c"># {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}</span>
 
-# streaming (-N disables curl's buffering)
+<span class="c"># streaming (-N disables curl's buffering) - this time against the Java service, port 8080</span>
 curl -sN -X POST localhost:8080/chat/stream -H 'content-type: application/json' \
      -d '{"message": "hi there"}'
-# data:{"delta":"Echo: "}
-# data:{"delta":"hi "}
-# data:{"delta":"there"}
-# event:done
-# data:{}</code></pre>
+<span class="c"># The answer arrives as several small events, then a "done" event:</span>
+<span class="c"># data:{"delta":"Echo: "}</span>
+<span class="c"># data:{"delta":"hi "}</span>
+<span class="c"># data:{"delta":"there"}</span>
+<span class="c"># event:done</span>
+<span class="c"># data:{}</span></code></pre>
       <p>The routes delegate to <code>ChatService</code>, which returns the reply together with the adapter's
         <code>provider</code> and <code>model</code>, so every response says which model produced it - essential when
         you later compare models in experiments.</p>
 
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/services.py
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># src/bootcamp/domain/services.py</span>
+<span class="c"># Business logic that knows only the LlmClient port, never a specific vendor</span>
 class ChatService:
     """Single-message chat, blocking or streaming."""
 
+    <span class="c"># The model client is handed in from outside ("dependency injection"), so tests can pass a fake</span>
     def __init__(self, llm: LlmClient) -&gt; None:
         self._llm = llm
 
+    <span class="c"># Get the full reply and label it with which provider and model produced it</span>
     async def chat(self, prompt: ChatPrompt) -&gt; ChatReply:
         reply = await self._llm.complete(prompt)
         return ChatReply(reply=reply, provider=self._llm.provider, model=self._llm.model)
 
+    <span class="c"># Streaming is simply passed through to the model client</span>
     def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
         return self._llm.stream(prompt)</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/ChatService.java
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// src/main/java/com/ragcourse/bootcamp/domain/service/ChatService.java</span>
+<span class="c">// Plain Java class (no Spring annotations): business logic that only knows the LlmClient port</span>
 public final class ChatService {
 
-    private final LlmClient llm;
+    private final LlmClient llm;                  <span class="c">// "final" = set once in the constructor, never changed</span>
 
+    <span class="c">// Constructor: whoever creates the service passes in the model client to use</span>
     public ChatService(LlmClient llm) {
         this.llm = llm;
     }
 
+    <span class="c">// Get the full reply and label it with which provider and model produced it</span>
     public ChatReply chat(ChatPrompt prompt) {
         return new ChatReply(llm.complete(prompt), llm.provider(), llm.model());
     }
 
+    <span class="c">// Streaming is simply passed through to the model client</span>
     public Stream&lt;String&gt; stream(ChatPrompt prompt) {
         return llm.stream(prompt);
     }
@@ -553,14 +603,16 @@ public final class ChatService {
 
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/infrastructure/llm/fake.py (abridged)
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># src/bootcamp/infrastructure/llm/fake.py (abridged)</span>
+<span class="c"># A pretend model for tests: no network, same answer every time</span>
 class FakeLlmClient:
     provider = "fake"
     model = "fake-echo"
 
     def __init__(self) -&gt; None:
-        self._calls: Counter[str] = Counter()
+        self._calls: Counter[str] = Counter()     <span class="c"># counts how often each message was sent</span>
 
+    <span class="c"># "fail:" always errors; "flaky:" errors on the 1st, 3rd, 5th... call (odd count) so a retry works</span>
     def _simulate_failures(self, message: str) -&gt; None:
         if message.startswith("fail:"):
             raise TransientLlmError("simulated persistent outage")
@@ -571,39 +623,45 @@ class FakeLlmClient:
 
     async def complete(self, prompt: ChatPrompt) -&gt; str:
         self._simulate_failures(prompt.message)
-        await asyncio.sleep(0)  # behave like real I/O: yield control to the event loop
+        await asyncio.sleep(0)  <span class="c"># behave like real I/O: yield control to the event loop</span>
         return self._reply(prompt)
 
     async def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
         self._simulate_failures(prompt.message)
+        <span class="c"># Send the reply word by word; every word except the last keeps its trailing space</span>
         words = self._reply(prompt).split(" ")
         for i, word in enumerate(words):
             await asyncio.sleep(0)
             yield word if i == len(words) - 1 else word + " "</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/FakeLlmClient.java (abridged)
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/FakeLlmClient.java (abridged)</span>
+<span class="c">// A pretend model for tests: no network, same answer every time</span>
 public final class FakeLlmClient implements LlmClient {
 
+    <span class="c">// Thread-safe call counter per message (many requests may run at the same time)</span>
     private final ConcurrentHashMap&lt;String, AtomicInteger&gt; calls = new ConcurrentHashMap&lt;&gt;();
 
     @Override
     public String complete(ChatPrompt prompt) {
-        simulateFailures(prompt.message());
+        simulateFailures(prompt.message());       <span class="c">// may throw, to imitate an outage</span>
         return reply(prompt);
     }
 
     @Override
     public Stream&lt;String&gt; stream(ChatPrompt prompt) {
         simulateFailures(prompt.message());
+        <span class="c">// Split into words (-1 keeps empty pieces, like Python's split(" ")), then add the spaces back</span>
         String[] words = reply(prompt).split(" ", -1);
         int last = words.length - 1;
         return IntStream.rangeClosed(0, last).mapToObj(i -&gt; i == last ? words[i] : words[i] + " ");
     }
 
+    <span class="c">// "fail:" always throws; "flaky:" throws on odd-numbered calls, so the retry succeeds</span>
     private void simulateFailures(String message) {
         if (message.startsWith("fail:")) {
             throw new TransientLlmException("simulated persistent outage");
         }
         if (message.startsWith("flaky:")) {
+            <span class="c">// Create a counter for this message if missing, then add 1 to it safely</span>
             int call = calls.computeIfAbsent(message, k -&gt; new AtomicInteger()).incrementAndGet();
             if (call % 2 == 1) {
                 throw new TransientLlmException("simulated transient failure");
@@ -638,12 +696,15 @@ public final class FakeLlmClient implements LlmClient {
         <li><strong>Never log it.</strong> In Python the setting is a Pydantic <code>SecretStr</code>, whose <code>repr</code> prints <code>**********</code>; the raw value is read once with <code>get_secret_value()</code> in <code>container.py</code> when building the adapter.</li>
         <li><strong>Least privilege.</strong> Use a project-scoped key with a spending limit for coursework; rotate it if it ever leaks.</li>
       </ul>
-      <pre><code># src/bootcamp/core/config.py (excerpt)
+      <pre><code><span class="c"># src/bootcamp/core/config.py (excerpt)</span>
+<span class="c"># SecretStr hides the value: printing or logging it shows ********** instead of the key</span>
 llm_api_key: SecretStr = SecretStr("not-set")
 
-# src/bootcamp/container.py (excerpt)
+<span class="c"># src/bootcamp/container.py (excerpt)</span>
+<span class="c"># Build the real adapter from the settings</span>
 return OpenAICompatibleLlmClient(
     base_url=settings.llm_base_url,
+    <span class="c"># the only place the real key is unwrapped</span>
     api_key=settings.llm_api_key.get_secret_value(),
     model=settings.llm_model,
     timeout_seconds=settings.llm_timeout_seconds,

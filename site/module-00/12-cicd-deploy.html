@@ -136,23 +136,28 @@
       <h2 id="workflow">The Module 0 workflow, job by job</h2>
       <p>File: <code>.github/workflows/module-00-bootcamp.yml</code>.</p>
       <pre><code><span class="c"># Header: triggers, permissions, concurrency</span>
-name: module-00-bootcamp
+name: module-00-bootcamp  <span class="c"># the name shown in the GitHub Actions tab</span>
 
+<span class="c"># on = when this workflow runs</span>
 on:
+  <span class="c"># On pushes to main and on pull requests, but only if Module 0 or this file changed</span>
   push:
     branches: [main]
     paths: ["modules/00-bootcamp/**", ".github/workflows/module-00-bootcamp.yml"]
   pull_request:
     paths: ["modules/00-bootcamp/**", ".github/workflows/module-00-bootcamp.yml"]
-  workflow_dispatch:
+  workflow_dispatch:  <span class="c"># also adds a manual "Run workflow" button</span>
 
+<span class="c"># The automatic GITHUB_TOKEN may only read the repository (least privilege)</span>
 permissions:
   contents: read
 
+<span class="c"># A newer run for the same branch or PR cancels the older one that is still running</span>
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+<span class="c"># A variable that every job can read</span>
 env:
   MODULE_DIR: modules/00-bootcamp</code></pre>
       <div class="diagram" role="img" aria-label="Job graph">   +--------+     +-------+
@@ -171,51 +176,60 @@ env:
       <h3 id="job-tracks">Jobs <code>python</code> and <code>java</code>: per-track gates</h3>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code>  python:
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>  python:  <span class="c"># job id</span>
     name: Python track (FastAPI)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  <span class="c"># a fresh Linux machine for this job</span>
+    <span class="c"># Every "run" step starts inside the Python project folder</span>
     defaults:
       run:
         working-directory: modules/00-bootcamp/python
     steps:
+      <span class="c"># uses = run a ready-made action; checkout downloads the repository code</span>
       - uses: actions/checkout@v4
+      <span class="c"># Install the uv package manager (pinned version) and cache downloads between runs</span>
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.14.0"
           enable-cache: true
       - run: uv python install 3.12
-      - run: uv sync --locked
+      - run: uv sync --locked  <span class="c"># install the locked versions; fail if uv.lock is out of date</span>
+      <span class="c"># Each step must pass, otherwise the job stops and turns red</span>
       - name: Lint and format
         run: uv run ruff check . &amp;&amp; uv run ruff format --check .
       - name: Type check
         run: uv run mypy
       - name: Unit, API, contract and BDD tests
         run: uv run pytest --cov --cov-report=term --cov-report=xml --junitxml=test-results.xml
+      <span class="c"># Save the test reports for download; always() = even if the tests failed</span>
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: python-test-results
           ...</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>  java:
+        <div class="tab-panel track-java" data-lang="java"><pre><code>  java:  <span class="c"># job id</span>
     name: Java track (Spring Boot + Spring AI)
     runs-on: ubuntu-latest
+    <span class="c"># Every "run" step starts inside the Java project folder</span>
     defaults:
       run:
         working-directory: modules/00-bootcamp/java
     steps:
       - uses: actions/checkout@v4
+      <span class="c"># Install Java 21 (the Eclipse Temurin build) and cache Maven downloads between runs</span>
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
+      <span class="c"># One command compiles, runs every test and builds the jar; -B = plain, non-interactive logs</span>
       - name: Unit, API, contract and BDD tests
         run: mvn -B verify
+      <span class="c"># Save the test reports for download; always() = even if the tests failed</span>
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: java-test-results
-          ...   # surefire-reports and cucumber-report.html</code></pre></div>
+          ...   <span class="c"># surefire-reports and cucumber-report.html</span></code></pre></div>
       </div>
       <div class="track-python"><p><strong>Python gates:</strong> <code>--locked</code> fails if the lockfile is stale; ruff enforces lint and formatting;
         mypy runs in strict mode; pytest fails below 85% coverage (<code>fail_under = 85</code>) and treats warnings as errors
@@ -226,19 +240,23 @@ env:
       <h3 id="job-acceptance">Job <code>acceptance</code>: the cross-language contract gate</h3>
       <pre><code>  acceptance:
     name: Containers + cross-language acceptance tests
-    needs: [python, java]
+    needs: [python, java]  <span class="c"># starts only after both jobs passed</span>
     steps:
-      - ...   # checkout, setup-uv, setup-java
+      - ...   <span class="c"># checkout, setup-uv, setup-java</span>
+      <span class="c"># Build both images, start them in the background, wait up to 180 s until both are healthy</span>
       - name: Build images and start both services
         run: docker compose up --build --detach --wait --wait-timeout 180
+      <span class="c"># "run: |" = a multi-line shell script; each line aims the suite at a different container</span>
       - name: Python BDD suite against the Python AND Java containers
         run: |
           BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd -p no:cacheprovider
           BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd -p no:cacheprovider
+      <span class="c"># Same features, Java step code: once against Java (port 8080), once against Python (8000)</span>
       - name: Java Cucumber suite against the Java AND Python containers
         run: |
           BOOTCAMP_BASE_URL=http://localhost:8080 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
           BOOTCAMP_BASE_URL=http://localhost:8000 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
+      <span class="c"># Always print the service logs (useful when something failed), then stop everything</span>
       - name: Container logs
         if: always()
         run: docker compose logs --no-color &amp;&amp; docker compose down</code></pre>
@@ -250,25 +268,31 @@ env:
       <h3 id="job-publish">Job <code>publish</code>: push immutable images</h3>
       <pre><code>  publish:
     name: Publish images to GitHub Container Registry
+    <span class="c"># Only for pushes to main; pull requests never publish images</span>
     if: github.event_name == 'push' &amp;&amp; github.ref == 'refs/heads/main'
     needs: [acceptance]
+    <span class="c"># This one job may also write packages, i.e. push images to the registry</span>
     permissions:
       contents: read
       packages: write
+    <span class="c"># matrix = run this job twice, once with track=python and once with track=java</span>
     strategy:
       matrix:
         track: [python, java]
     steps:
       - uses: actions/checkout@v4
+      <span class="c"># Log in to ghcr.io with the short-lived token GitHub creates for every run</span>
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      <span class="c"># Build the image from that track's folder and push it</span>
       - uses: docker/build-push-action@v6
         with:
           context: ${{ env.MODULE_DIR }}/${{ matrix.track }}
           push: true
+          <span class="c"># Two tags: latest moves with every release, the commit SHA tag never changes</span>
           tags: |
             ghcr.io/${{ github.repository_owner }}/rag-course-bootcamp-${{ matrix.track }}:latest
             ghcr.io/${{ github.repository_owner }}/rag-course-bootcamp-${{ matrix.track }}:${{ github.sha }}</code></pre>
@@ -293,29 +317,32 @@ env:
       <p>Two details of the Java configuration exist precisely for these platforms:</p>
       <pre><code><span class="c"># java/src/main/resources/application.yml (abridged)</span>
 server:
-  port: ${PORT:8080}          # Cloud Run and others inject PORT
-  shutdown: graceful          # finish in-flight requests on SIGTERM
+  port: ${PORT:8080}          <span class="c"># Cloud Run and others inject PORT</span>
+  shutdown: graceful          <span class="c"># finish in-flight requests on SIGTERM</span>
+<span class="c"># Spring Boot Actuator: built-in operational endpoints such as health</span>
 management:
   endpoints:
     web:
+      <span class="c"># Serve them at the root, so the URL is /health instead of /actuator/health</span>
       base-path: /
       exposure:
-        include: health
+        include: health  <span class="c"># publish only the health endpoint</span>
+      <span class="c"># keep the health endpoint's URL name as "health"</span>
       path-mapping:
         health: health
   endpoint:
     health:
       probes:
-        enabled: true         # /health/liveness and /health/readiness</code></pre>
+        enabled: true         <span class="c"># /health/liveness and /health/readiness</span></code></pre>
       <p>A Kubernetes deployment would then use:</p>
-      <pre><code>livenessProbe:
+      <pre><code>livenessProbe:  <span class="c"># "Is it alive?" If this keeps failing, Kubernetes restarts the container</span>
   httpGet: { path: /health/liveness, port: 8080 }
-readinessProbe:
+readinessProbe:  <span class="c"># "Can it take traffic?" If not, no requests are sent to it</span>
   httpGet: { path: /health/readiness, port: 8080 }
-startupProbe:
+startupProbe:  <span class="c"># Allows a slow start: the other probes wait until /health answers</span>
   httpGet: { path: /health, port: 8080 }
-  failureThreshold: 30
-  periodSeconds: 2</code></pre>
+  failureThreshold: 30  <span class="c"># up to 30 tries...</span>
+  periodSeconds: 2  <span class="c"># ...2 s apart = 60 s to start</span></code></pre>
       <div class="callout danger">
         <strong>Secrets in the cloud</strong>
         <p><code>BOOTCAMP_LLM_API_KEY</code> must come from the platform's secret store (AWS Secrets Manager, GCP Secret Manager, Azure Key
@@ -329,21 +356,24 @@ startupProbe:
 
       <h3 id="netlify">Option 1: Netlify</h3>
       <pre><code><span class="c"># netlify.toml (repository root, abridged)</span>
+<span class="c"># [build] = what Netlify does on each deploy</span>
 [build]
-  publish = "site"
+  publish = "site"  <span class="c"># the folder that goes online</span>
   command = "python3 tools/check_site.py site"   # fail the deploy on broken internal links
 
+<span class="c"># Security headers added to every page (/* = all paths)</span>
 [[headers]]
   for = "/*"
   [headers.values]
-    X-Content-Type-Options = "nosniff"
-    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"  <span class="c"># browsers must not guess file types</span>
+    X-Frame-Options = "DENY"  <span class="c"># other sites may not show us in a frame</span>
     Referrer-Policy = "strict-origin-when-cross-origin"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    <span class="c"># Content-Security-Policy: by default load resources only from this site</span>
     Content-Security-Policy = "default-src 'self'; ..."</code></pre>
       <p>Connect the GitHub repository in the Netlify UI (every push to <code>main</code> deploys, every pull request gets a preview URL), or
         deploy from a terminal:</p>
-      <pre><code>npx netlify-cli deploy --dir=site --prod</code></pre>
+      <pre><code>npx netlify-cli deploy --dir=site --prod  <span class="c"># upload site/ straight to the live URL</span></code></pre>
 
       <h3 id="aws-s3">Option 2: AWS S3 + CloudFront (infrastructure as code)</h3>
       <p><code>infra/aws/static-site.yaml</code> is a CloudFormation template that creates:</p>
@@ -356,9 +386,11 @@ startupProbe:
         <li>outputs <code>BucketName</code>, <code>DistributionId</code> and <code>SiteUrl</code>.</li>
       </ul>
       <pre><code><span class="c"># one-time: create the stack</span>
+<span class="c"># CloudFormation reads the template and creates (or updates) the bucket, CDN and function</span>
 aws cloudformation deploy --template-file infra/aws/static-site.yaml --stack-name rag-course-site
 
 <span class="c"># every release: check, upload, invalidate</span>
+<span class="c"># Our script: run the site checker, upload changes to S3, clear the CDN cache</span>
 infra/aws/deploy-site.sh rag-course-site</code></pre>
       <p><code>deploy-site.sh</code> runs the site checker, reads <code>BucketName</code> and <code>DistributionId</code> from the stack outputs, runs
         <code>aws s3 sync --delete</code> (HTML with <code>max-age=0, must-revalidate</code>, other assets cached for a day) and finally creates
@@ -369,36 +401,43 @@ infra/aws/deploy-site.sh rag-course-site</code></pre>
 
       <h3 id="amplify">Option 3: AWS Amplify Hosting</h3>
       <pre><code><span class="c"># amplify.yml (abridged)</span>
-version: 1
+version: 1  <span class="c"># version of this file's format</span>
+<span class="c"># frontend = the website part of the app</span>
 frontend:
   phases:
     build:
+      <span class="c"># Build step: only run the checker; a broken link stops the deploy</span>
       commands:
         - python3 tools/check_site.py site
+  <span class="c"># Publish everything inside site/ (**/* = all files at any depth)</span>
   artifacts:
     baseDirectory: site
     files:
       - "**/*"
-  customHeaders:
+  customHeaders:  <span class="c"># security headers, as in netlify.toml</span>
     ...</code></pre>
       <p>Amplify is the managed equivalent of option 2: connect the repository in the console and it builds (checks) and serves
         <code>site/</code> on every push, with per-branch previews.</p>
 
       <h3 id="site-ci">Site validation in CI</h3>
       <pre><code><span class="c"># .github/workflows/site.yml (abridged)</span>
+<span class="c"># Run on pushes to main and on pull requests that touch the site or its checker</span>
 on:
   push:
     branches: [main]
     paths: ["site/**", "tools/check_site.py", ".github/workflows/site.yml"]
   pull_request:
     paths: ["site/**", "tools/check_site.py", ".github/workflows/site.yml"]
+<span class="c"># One job, "check", with three steps</span>
 jobs:
   check:
     steps:
+      <span class="c"># Get the code, then install Python 3.12</span>
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      <span class="c"># Fail if any page has bad HTML, a broken link or a missing anchor</span>
       - name: Check HTML structure, internal links and anchors
         run: python tools/check_site.py site</code></pre>
       <div class="table-wrap">

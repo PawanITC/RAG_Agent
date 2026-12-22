@@ -97,11 +97,13 @@
         <em>accumulate</em> and can be <em>amplified</em>.</p>
 
       <h3 id="non-associative">Addition is not associative</h3>
-      <pre><code>&gt;&gt;&gt; (0.1 + 0.2) + 0.3
+      <pre><code><span class="c note">// Typed at the Python prompt (&gt;&gt;&gt;); the line after each one is what Python prints back</span>
+&gt;&gt;&gt; (0.1 + 0.2) + 0.3
 0.6000000000000001
+<span class="c note">// Same three numbers, different grouping - and a different answer, because of rounding</span>
 &gt;&gt;&gt; 0.1 + (0.2 + 0.3)
 0.6
-&gt;&gt;&gt; (1e16 + 1.0) - 1e16      # the 1.0 is lost: it is below half an ulp of 1e16
+&gt;&gt;&gt; (1e16 + 1.0) - 1e16      <span class="c"># the 1.0 is lost: it is below half an ulp of 1e16</span>
 0.0</code></pre>
       <p>Because rounding happens after every operation, the order of a sum changes its result. NumPy's
         <code>np.dot</code> and <code>np.sum</code> use pairwise or blocked summation (and BLAS libraries use SIMD
@@ -128,21 +130,25 @@
 
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/vector_math.py (excerpt)
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># src/bootcamp/domain/vector_math.py (excerpt)</span>
+<span class="c"># One branch of a "match" statement (like a switch): runs when the caller asked for cosine</span>
 case SimilarityMetric.COSINE:
+    <span class="c"># The "norm" is a vector's length; a zero-length vector has no direction, so refuse it</span>
     norm_a, norm_b = np.linalg.norm(va), np.linalg.norm(vb)
     if norm_a == 0.0 or norm_b == 0.0:
         raise DomainValidationError("cosine similarity is undefined for a zero vector")
-    # Clip: floating-point rounding can push the value slightly outside [-1, 1].
+    <span class="c"># Clip: floating-point rounding can push the value slightly outside [-1, 1].</span>
     return float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java (excerpt)
+<span class="c">// Cosine similarity of two arrays: dot product divided by the product of their lengths</span>
 private static double cosine(double[] a, double[] b) {
     double normA = norm(a);
     double normB = norm(b);
+    <span class="c">// A zero-length vector has no direction, so the angle (and the cosine) is meaningless</span>
     if (normA == 0.0 || normB == 0.0) {
         throw new DomainValidationException("cosine similarity is undefined for a zero vector");
     }
-    // Clip: floating-point rounding can push the value slightly outside [-1, 1].
+    <span class="c">// Clip: floating-point rounding can push the value slightly outside [-1, 1].</span>
     return Math.max(-1.0, Math.min(1.0, dot(a, b) / (normA * normB)));
 }</code></pre></div>
       </div>
@@ -157,15 +163,18 @@ private static double cosine(double[] a, double[] b) {
         course tests use:</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># tests/unit/test_vector_math.py
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># tests/unit/test_vector_math.py</span>
+<span class="c"># pytest.approx = "equal, give or take abs=1e-12", because floats are rarely exactly equal</span>
 assert similarity(a, b, metric) == pytest.approx(expected, abs=1e-12)
 
-# tests/bdd/steps/vector_steps.py - looser, because the value crossed JSON and HTTP
+<span class="c"># tests/bdd/steps/vector_steps.py - looser, because the value crossed JSON and HTTP</span>
 assert response.json()["value"] == pytest.approx(float(value), abs=1e-9)</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>// VectorMathTest.java
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// VectorMathTest.java</span>
+<span class="c">// AssertJ: "isCloseTo ... within(1e-12)" passes if the difference is at most 0.000000000001</span>
 assertThat(VectorMath.similarity(a, b, metric)).isCloseTo(expected, within(1e-12));
 
-// bdd/steps/VectorSteps.java
+<span class="c">// bdd/steps/VectorSteps.java</span>
+<span class="c">// Looser tolerance here, because the number was turned into JSON text and back</span>
 assertThat(context.response().json().get("value").asDouble()).isCloseTo(value, within(1e-9));</code></pre></div>
       </div>
       <p>The cosine of \((1,2,3)\) and \((2,4,6)\) is exactly 1 in real arithmetic, but \(\sqrt{14}\times\sqrt{56}\) is
@@ -212,17 +221,20 @@ assertThat(context.response().json().get("value").asDouble()).isCloseTo(value, w
       <span class="code-label">Illustrative (not part of the service): loop vs vectorized dot product</span>
       <pre><code>import numpy as np
 
+<span class="c"># Make two arrays of one million random numbers (seed 0 = the same numbers every run)</span>
 rng = np.random.default_rng(0)
 a, b = rng.standard_normal(1_000_000), rng.standard_normal(1_000_000)
 
+<span class="c"># The slow way: Python visits the elements one at a time; zip pairs a[i] with b[i]</span>
 def dot_loop(a, b):
     total = 0.0
-    for x, y in zip(a, b):      # one interpreter round-trip per element
+    for x, y in zip(a, b):      <span class="c"># one interpreter round-trip per element</span>
         total += x * y
     return total
 
-dot_loop(a, b)   # on the order of a hundred milliseconds
-np.dot(a, b)     # on the order of a millisecond or less - BLAS, SIMD, no interpreter</code></pre>
+<span class="c"># Same answer (up to rounding), very different speed:</span>
+dot_loop(a, b)   <span class="c"># on the order of a hundred milliseconds</span>
+np.dot(a, b)     <span class="c"># on the order of a millisecond or less - BLAS, SIMD, no interpreter</span></code></pre>
       <p>The service code follows this style: <code>vector_math.py</code> converts lists with
         <code>np.asarray(values, dtype=np.float64)</code>, then uses <code>np.dot</code>, <code>np.linalg.norm</code>
         and <code>np.clip</code>; <code>statistics.py</code> draws all bootstrap indices at once.</p>
@@ -234,10 +246,13 @@ np.dot(a, b)     # on the order of a millisecond or less - BLAS, SIMD, no interp
                                                 (n_docs, d) / (n_docs, 1)  ->  (n_docs, d)
 indices: (resamples, n)  ->  data[indices] gathers -> (resamples, n) -> .mean(axis=1) -> (resamples,)</div>
       <p>The second line is exactly the bootstrap in <code>src/bootcamp/domain/statistics.py</code>:</p>
-      <pre><code>rng = np.random.default_rng(seed)
+      <pre><code><span class="c"># A random generator; the same seed always produces the same "random" numbers</span>
+rng = np.random.default_rng(seed)
+<span class="c"># A grid of random positions: each row is one resample of the data, drawn with replacement</span>
 indices = rng.integers(0, data.size, size=(resamples, data.size))
-means = data[indices].mean(axis=1)
+means = data[indices].mean(axis=1)               <span class="c"># pick those values, average each row</span>
 
+<span class="c"># For 95% confidence, cut off 2.5% at each end of the sorted means</span>
 alpha = 1.0 - confidence
 lower, upper = np.percentile(means, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])</code></pre>
       <p>One call creates a <code>resamples x n</code> index matrix, fancy indexing gathers the samples, and a
@@ -250,15 +265,18 @@ lower, upper = np.percentile(means, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha /
         L2-normalized, every cosine similarity is one entry of</p>
       \[ S = Q D^{\top} \in \mathbb{R}^{m \times n}, \qquad S_{ij} = \cos(q_i, d_j). \]
       <span class="code-label">Illustrative (not part of the service): exact brute-force retrieval</span>
-      <pre><code>def normalize(x: np.ndarray) -&gt; np.ndarray:
+      <pre><code><span class="c"># Scale every row to length 1 (keepdims keeps a column shape so the division broadcasts per row)</span>
+def normalize(x: np.ndarray) -&gt; np.ndarray:
     return x / np.linalg.norm(x, axis=1, keepdims=True)
 
+<span class="c"># Use 32-bit floats (half the memory); after normalizing, a dot product IS the cosine</span>
 Q, D = normalize(queries.astype(np.float32)), normalize(docs.astype(np.float32))
-scores = Q @ D.T                                        # (m, n) cosine similarities
+scores = Q @ D.T                                        <span class="c"># (m, n) cosine similarities</span>
 k = 10
-top = np.argpartition(-scores, k, axis=1)[:, :k]        # O(n) selection, unordered
+top = np.argpartition(-scores, k, axis=1)[:, :k]        <span class="c"># O(n) selection, unordered</span>
+<span class="c"># Sort just those k by score; [:, ::-1] reverses each row so the highest comes first</span>
 order = np.take_along_axis(scores, top, 1).argsort(axis=1)[:, ::-1]
-top_k = np.take_along_axis(top, order, 1)               # indices of the best k, best first</code></pre>
+top_k = np.take_along_axis(top, order, 1)               <span class="c"># indices of the best k, best first</span></code></pre>
       <p>This exact search is the baseline every approximate index is measured against. Two details
         matter: normalizing once turns cosine into a dot product (cheaper per query), and
         <code>argpartition</code> finds the top k in linear time instead of sorting all \(n\) scores.</p>
@@ -277,10 +295,11 @@ top_k = np.take_along_axis(top, order, 1)               # indices of the best k,
       <h2 id="java-numerics">Java: plain loops, the JIT and the Vector API</h2>
       <p>Java has no built-in ndarray, so <code>VectorMath</code> uses explicit loops over <code>double[]</code>:</p>
       <pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java (excerpt)
+<span class="c">// Dot product with a plain loop: multiply matching elements and add them up</span>
 static double dot(double[] a, double[] b) {
     double sum = 0.0;
     for (int i = 0; i &lt; a.length; i++) {
-        sum += a[i] * b[i];
+        sum += a[i] * b[i];                    <span class="c">// the JIT compiles this to fast machine code</span>
     }
     return sum;
 }</code></pre>
@@ -296,23 +315,27 @@ static double dot(double[] a, double[] b) {
         request SIMD operations that compile to the CPU's vector instructions, with a portable fallback. Because you
         write the lane-wise partial sums yourself, you opt in to the different summation order.</p>
       <span class="code-label">Illustrative only - NOT part of the service (needs <code>--add-modules jdk.incubator.vector</code> at compile and run time)</span>
-      <pre><code>import jdk.incubator.vector.DoubleVector;
+      <pre><code><span class="c">// The Vector API lives in an "incubator" module: usable, but still experimental</span>
+import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
+<span class="c">// "Species" = how many doubles fit in one CPU vector register (e.g. 4 or 8), chosen for this CPU</span>
 static final VectorSpecies&lt;Double&gt; SPECIES = DoubleVector.SPECIES_PREFERRED;
 
 static double dotSimd(double[] a, double[] b) {
-    DoubleVector acc = DoubleVector.zero(SPECIES);
+    DoubleVector acc = DoubleVector.zero(SPECIES);    <span class="c">// running totals, one per lane</span>
     int i = 0;
+    <span class="c">// The last index where a full chunk still fits; the leftovers are handled after the loop</span>
     int upper = SPECIES.loopBound(a.length);
     for (; i &lt; upper; i += SPECIES.length()) {
+        <span class="c">// Load a chunk of each array into vector registers</span>
         DoubleVector va = DoubleVector.fromArray(SPECIES, a, i);
         DoubleVector vb = DoubleVector.fromArray(SPECIES, b, i);
-        acc = va.fma(vb, acc);                  // acc += va * vb, lane by lane
+        acc = va.fma(vb, acc);                  <span class="c">// acc += va * vb, lane by lane</span>
     }
-    double sum = acc.reduceLanes(VectorOperators.ADD);
-    for (; i &lt; a.length; i++) {                // scalar tail
+    double sum = acc.reduceLanes(VectorOperators.ADD);   <span class="c">// add the lanes into one number</span>
+    for (; i &lt; a.length; i++) {                <span class="c">// scalar tail</span>
         sum += a[i] * b[i];
     }
     return sum;
@@ -358,14 +381,17 @@ static double dotSimd(double[] a, double[] b) {
       <span class="code-label">Optional - not part of the service (requires <code>pip install torch</code>)</span>
       <pre><code>import torch
 
+<span class="c"># Input x = 2, target y = 10, and one weight w = 3 that we want to learn</span>
 x, y = torch.tensor(2.0), torch.tensor(10.0)
-w = torch.tensor(3.0, requires_grad=True)   # record operations on w
+w = torch.tensor(3.0, requires_grad=True)   <span class="c"># record operations on w</span>
 
-loss = (w * x - y) ** 2                       # forward pass builds the graph
-loss.backward()                               # reverse pass applies the chain rule
-print(loss.item(), w.grad.item())             # 16.0 -16.0  (matches the hand calculation)
+<span class="c"># Squared error of the prediction w*x: (6 - 10)^2 = 16</span>
+loss = (w * x - y) ** 2                       <span class="c"># forward pass builds the graph</span>
+loss.backward()                               <span class="c"># reverse pass applies the chain rule</span>
+print(loss.item(), w.grad.item())             <span class="c"># 16.0 -16.0  (matches the hand calculation)</span>
 
-with torch.no_grad():                         # update outside the graph
+<span class="c"># One gradient-descent step with learning rate 0.1: w becomes 3 + 1.6 = 4.6</span>
+with torch.no_grad():                         <span class="c"># update outside the graph</span>
     w -= 0.1 * w.grad</code></pre>
       <p>Every model you train later in the course - from a small language model to a fine-tuned embedding model - is optimized by exactly this loop, at scale.</p>
 
@@ -375,18 +401,22 @@ with torch.no_grad():                         # update outside the graph
         use <strong>DJL</strong> (Deep Java Library), which provides an <code>NDArray</code> API and engines for
         PyTorch and ONNX models. Module 0 only introduces the idea; later Java labs serve ONNX-exported models this way.</p>
       <span class="code-label">Illustrative only - NOT part of the service (needs the <code>com.microsoft.onnxruntime:onnxruntime</code> dependency and an exported model)</span>
-      <pre><code>import ai.onnxruntime.OnnxTensor;
+      <pre><code><span class="c">// ONNX Runtime: runs a model that was trained in Python and exported to a .onnx file</span>
+import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
 import java.util.Map;
 
+<span class="c">// try-with-resources: everything opened in the brackets is closed automatically afterwards</span>
+<span class="c">// Load the model, then build the two inputs: token ids and a mask (1 = real token, not padding)</span>
 try (OrtEnvironment env = OrtEnvironment.getEnvironment();
      OrtSession session = env.createSession("encoder.onnx", new OrtSession.SessionOptions());
      OnnxTensor ids = OnnxTensor.createTensor(env, new long[][] {{101, 7592, 2088, 102}});
      OnnxTensor mask = OnnxTensor.createTensor(env, new long[][] {{1, 1, 1, 1}});
+     <span class="c">// Run the model, passing inputs by the names the model expects</span>
      OrtSession.Result result = session.run(Map.of("input_ids", ids, "attention_mask", mask))) {
-    float[][][] hidden = (float[][][]) result.get(0).getValue();   // (batch, seq_len, hidden)
-    // mean-pool over seq_len, then L2-normalise -&gt; a sentence embedding
+    float[][][] hidden = (float[][][]) result.get(0).getValue();   <span class="c">// (batch, seq_len, hidden)</span>
+    <span class="c">// mean-pool over seq_len, then L2-normalise -&gt; a sentence embedding</span>
 }</code></pre>
       <p>Input names, shapes and dtypes must match exactly what the model was exported with - the course's
         cross-language parity tests (Java outputs must match Python's within a stated tolerance) exist to catch
@@ -401,24 +431,29 @@ try (OrtEnvironment env = OrtEnvironment.getEnvironment();
       </ul>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code># Illustrative: timeit repeats the statement and lets you take the best/median run
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># Illustrative: timeit repeats the statement and lets you take the best/median run</span>
 import timeit
 import numpy as np
 
 a = np.random.default_rng(0).standard_normal(1_000_000)
+<span class="c"># 7 rounds of 100 calls each; "lambda" wraps the call so timeit can run it again and again</span>
 runs = timeit.repeat(lambda: np.dot(a, a), number=100, repeat=7)
+<span class="c"># The fastest round is the least disturbed by other programs; divide by 100 for one call</span>
 print(min(runs) / 100, "seconds per call")</code></pre></div>
-        <div class="tab-panel track-java" data-lang="java"><pre><code>// Illustrative: JMH (org.openjdk.jmh) handles warm-up, forking and dead-code elimination
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// Illustrative: JMH (org.openjdk.jmh) handles warm-up, forking and dead-code elimination</span>
+<span class="c">// The annotations set the plan: 5 warm-up rounds (let the JIT kick in), 10 measured rounds,</span>
+<span class="c">// in 2 fresh JVMs; State = the test data is shared for the whole benchmark</span>
 @State(Scope.Benchmark)
 @Warmup(iterations = 5)
 @Measurement(iterations = 10)
 @Fork(2)
 public class DotBenchmark {
-    double[] a = new java.util.SplittableRandom(0).doubles(1_000_000).toArray();
+    double[] a = new java.util.SplittableRandom(0).doubles(1_000_000).toArray();   <span class="c">// 1M random numbers</span>
 
+    <span class="c">// @Benchmark = the method JMH times</span>
     @Benchmark
     public double dot() {
-        return VectorMath.similarity(a, a, SimilarityMetric.DOT);   // returning the value defeats DCE
+        return VectorMath.similarity(a, a, SimilarityMetric.DOT);   <span class="c">// returning the value defeats DCE</span>
     }
 }</code></pre></div>
       </div>

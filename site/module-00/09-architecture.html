@@ -126,27 +126,36 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/ports.py (abridged)
+<span class="c"># The "port": the list of methods any LLM adapter must offer.</span>
+<span class="c"># Protocol = "anything that has these methods counts", no inheritance needed. "..." = no body here.</span>
 class LlmClient(Protocol):
     """A chat-completion capable language model."""
 
+    <span class="c"># @property = read it like a field (llm.provider), without calling it with ()</span>
     @property
     def provider(self) -&gt; str: ...
 
     @property
     def model(self) -&gt; str: ...
 
+    <span class="c"># Send the whole prompt and wait (await) for the full reply text</span>
     async def complete(self, prompt: ChatPrompt) -&gt; str: ...
 
+    <span class="c"># Hand back the reply piece by piece while the model is still writing it</span>
     def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]: ...
 
+    <span class="c"># Close network connections when the app shuts down</span>
     async def aclose(self) -&gt; None: ...</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/port/LlmClient.java (abridged)
+<span class="c">// An interface = a contract: method names only, no code. Adapters say "implements LlmClient".</span>
 public interface LlmClient {
 
+    <span class="c">// Which vendor and which model sit behind this client, e.g. "openai" and "llama3.2"</span>
     String provider();
 
     String model();
 
+    <span class="c">// Send the prompt and wait until the full reply comes back as one String</span>
     String complete(ChatPrompt prompt);
 
     /** Returns the reply in chunks as the model produces them. Callers must close the stream. */
@@ -186,6 +195,8 @@ public interface LlmClient {
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/container.py (abridged)
 """Composition root: the only place that knows which adapter implements which port."""
 
+<span class="c"># A read-only box holding every ready-made object the app needs.</span>
+<span class="c"># frozen=True: fields can't be changed after creation; slots=True: uses less memory.</span>
 @dataclass(frozen=True, slots=True)
 class Container:
     settings: Settings
@@ -194,24 +205,29 @@ class Container:
     batch_chat_service: BatchChatService
 
 
+<span class="c"># Pick the fake or the real LLM based on one setting (BOOTCAMP_LLM_PROVIDER)</span>
 def build_llm_client(settings: Settings) -&gt; LlmClient:
     if settings.llm_provider == "fake":
-        return FakeLlmClient()
+        return FakeLlmClient()  <span class="c"># offline stand-in, no network needed</span>
+    <span class="c"># Otherwise talk to any OpenAI-style HTTP API (OpenAI, Ollama, ...)</span>
     return OpenAICompatibleLlmClient(
         base_url=settings.llm_base_url,
-        api_key=settings.llm_api_key.get_secret_value(),
+        api_key=settings.llm_api_key.get_secret_value(),  <span class="c"># unwrap the hidden secret only here</span>
         model=settings.llm_model,
         timeout_seconds=settings.llm_timeout_seconds,
     )
 
 
+<span class="c"># Build the whole object graph; a test can pass its own llm to skip the real one</span>
 def build_container(settings: Settings, llm: LlmClient | None = None) -&gt; Container:
-    llm = llm or build_llm_client(settings)
+    llm = llm or build_llm_client(settings)  <span class="c"># use the given llm, else build one</span>
+    <span class="c"># How many times, and how long to wait, before retrying a failed LLM call</span>
     policy = RetryPolicy(
         max_attempts=settings.retry_max_attempts,
         base_delay_seconds=settings.retry_base_delay_seconds,
         max_delay_seconds=settings.retry_max_delay_seconds,
     )
+    <span class="c"># Hand the same llm to both services so they share one client</span>
     return Container(
         settings=settings,
         llm=llm,
@@ -219,16 +235,20 @@ def build_container(settings: Settings, llm: LlmClient | None = None) -&gt; Cont
         batch_chat_service=BatchChatService(llm, policy, settings.batch_max_concurrency),
     )</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// config/LlmConfiguration.java (abridged)
+<span class="c">// @Configuration = a class whose methods build objects ("beans") that Spring manages</span>
 @Configuration(proxyBeanMethods = false)
 public class LlmConfiguration {
 
+    <span class="c">// @Bean = "build this object once and hand it to anyone who asks for an LlmClient"</span>
     @Bean
+    <span class="c">// Only build this one when bootcamp.llm.provider=fake, or when the setting is missing</span>
     @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "fake", matchIfMissing = true)
     LlmClient fakeLlmClient() {
         return new FakeLlmClient();
     }
 
     @Bean
+    <span class="c">// Only build this one when provider=openai; Spring AI supplies the ChatClient.Builder parameter</span>
     @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "openai")
     LlmClient springAiLlmClient(ChatClient.Builder chatClientBuilder, BootcampProperties properties) {
         return new SpringAiLlmClient(chatClientBuilder.build(), "openai", properties.llm().model());
@@ -243,9 +263,11 @@ public class LlmConfiguration {
 @Configuration(proxyBeanMethods = false)
 public class ServiceConfiguration {
 
+    <span class="c">// A fixed name for the executor bean, so other classes can ask for exactly this one</span>
     public static final String STREAMING_EXECUTOR = "streamingExecutor";
 
     @Bean
+    <span class="c">// Spring sees the LlmClient parameter and passes in whichever LlmClient bean exists</span>
     ChatService chatService(LlmClient llm) {
         return new ChatService(llm);
     }
@@ -253,11 +275,13 @@ public class ServiceConfiguration {
     @Bean
     BatchChatService batchChatService(LlmClient llm, BootcampProperties properties) {
         BootcampProperties.Retry retry = properties.retry();
+        <span class="c">// Copy the retry settings into a plain domain object the service understands</span>
         RetryPolicy policy = new RetryPolicy(retry.maxAttempts(), retry.baseDelay(), retry.maxDelay());
         return new BatchChatService(llm, new Retrier(policy), properties.batch().maxConcurrency());
     }
 
     /** One cheap virtual thread per streaming response. */
+    <span class="c">// destroyMethod = "close": Spring shuts the executor down when the app stops</span>
     @Bean(name = STREAMING_EXECUTOR, destroyMethod = "close")
     ExecutorService streamingExecutor() {
         return Executors.newVirtualThreadPerTaskExecutor();
@@ -283,34 +307,43 @@ public class ServiceConfiguration {
           provider functions expose pieces of it to routes through <code>Depends</code>.</p>
       </div>
       <pre><code># src/bootcamp/api/dependencies.py (abridged)
+<span class="c"># Fetch the container that startup stored on the app; cast() only tells mypy its type</span>
 def get_container(request: Request) -&gt; Container:
     return cast(Container, request.app.state.container)
 
 
+<span class="c"># Depends(get_container) = "FastAPI, call get_container first and give me the result"</span>
 def get_chat_service(container: Annotated[Container, Depends(get_container)]) -&gt; ChatService:
     return container.chat_service
 
 
+<span class="c"># Short aliases: a route parameter typed ChatServiceDep gets the service filled in automatically</span>
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 BatchChatServiceDep = Annotated[BatchChatService, Depends(get_batch_chat_service)]
 
 # src/bootcamp/api/routes/chat.py (abridged)
+<span class="c"># POST /chat (the router adds the "/chat" prefix); operation_id matches the OpenAPI contract</span>
 @router.post("", operation_id="chat")
 async def chat(body: ChatRequest, service: ChatServiceDep) -&gt; ChatResponse:
-    reply = await service.chat(body.to_prompt())
+    reply = await service.chat(body.to_prompt())  <span class="c"># HTTP body -&gt; domain prompt -&gt; reply</span>
+    <span class="c"># Copy the domain result into the HTTP response shape</span>
     return ChatResponse(reply=reply.reply, provider=reply.provider, model=reply.model)</code></pre>
 
       <h3 id="di-java">Java: constructor injection</h3>
       <pre><code>// api/ChatController.java (abridged)
+<span class="c">// @RestController = this class answers HTTP requests and returns JSON</span>
 @RestController
-@RequestMapping("/chat")
+@RequestMapping("/chat")  <span class="c">// every route in here starts with /chat</span>
 public class ChatController {
 
+    <span class="c">// final = set once in the constructor, never changed afterwards</span>
     private final ChatService chatService;
     private final BatchChatService batchChatService;
     private final ExecutorService streamingExecutor;
 
+    <span class="c">// Constructor injection: Spring calls this and passes in the matching beans</span>
     public ChatController(ChatService chatService, BatchChatService batchChatService,
+            <span class="c">// @Qualifier picks the executor bean by its name</span>
             @Qualifier(ServiceConfiguration.STREAMING_EXECUTOR) ExecutorService streamingExecutor) {
         this.chatService = chatService;
         this.batchChatService = batchChatService;
@@ -327,22 +360,27 @@ public class ChatController {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># tests/api/test_api.py (abridged) - inject a scripted fake through the factory
+<span class="c"># Build a test app wired with the given fake LLM instead of a real one</span>
 def factory(llm: FakeLlmClient) -&gt; TestClient:
-    client = TestClient(create_app(settings, llm)).__enter__()
-    clients.append(client)
+    client = TestClient(create_app(settings, llm)).__enter__()  <span class="c"># __enter__() runs app startup</span>
+    clients.append(client)  <span class="c"># remember it so cleanup can close it later</span>
     return client</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// api/ProviderErrorMappingTest.java (abridged) - replace the LlmClient bean with a mock
+<span class="c">// Start the whole Spring app for this test, with a fake HTTP layer (MockMvc) and the "test" profile</span>
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ProviderErrorMappingTest {
 
+    <span class="c">// Swap the real LlmClient bean for a Mockito mock we can program</span>
     @MockitoBean
     private LlmClient llm;
 
     @Test
     void transientProviderErrorsReturn503() {
+        <span class="c">// "When complete() is called with anything, throw a temporary error"</span>
         when(llm.complete(any())).thenThrow(new TransientLlmException("slow"));
+        <span class="c">// Send a chat request and expect a 503 problem+json answer</span>
         ApiTest.assertProblem(chat(), 503);
     }
     ...
@@ -357,19 +395,22 @@ class ProviderErrorMappingTest {
         creating a module-level global <code>app</code> at import time. That makes tests independent (each gets its own
         container and settings) and keeps importing the module free of side effects.</p>
       <pre><code># src/bootcamp/main.py (abridged)
+<span class="c"># Factory: each call builds a brand-new app; tests can pass their own settings and llm</span>
 def create_app(settings: Settings | None = None, llm: LlmClient | None = None) -&gt; FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
+    <span class="c"># lifespan: code before "yield" runs at startup, code after it runs at shutdown</span>
     @asynccontextmanager
     async def lifespan(app: FastAPI) -&gt; AsyncIterator[None]:
         container = build_container(settings, llm)
-        app.state.container = container
+        app.state.container = container  <span class="c"># store it where routes can find it</span>
         try:
             yield
         finally:
-            await container.llm.aclose()
+            await container.llm.aclose()  <span class="c"># always close connections, even after an error</span>
 
+    <span class="c"># Create the app, then plug in request IDs, error handlers and every group of routes</span>
     app = FastAPI(title="RAG Course - Module 0 Bootcamp (Python track)", version=__version__, lifespan=lifespan)
     app.add_middleware(RequestIdMiddleware)
     register_exception_handlers(app)
@@ -388,25 +429,32 @@ def create_app(settings: Settings | None = None, llm: LlmClient | None = None) -
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/core/config.py (abridged)
+<span class="c"># BaseSettings fills each field from environment variables (or a .env file) at startup</span>
 class Settings(BaseSettings):
+    <span class="c"># env_prefix: field llm_model is read from BOOTCAMP_LLM_MODEL;</span>
+    <span class="c"># extra="ignore": unknown variables are skipped instead of causing an error</span>
     model_config = SettingsConfigDict(env_prefix="BOOTCAMP_", env_file=".env", extra="ignore")
     ...
+    <span class="c"># Literal = only these exact values are allowed; anything else fails at startup</span>
     llm_provider: Literal["fake", "openai"] = "fake"
     llm_base_url: str = "http://localhost:11434/v1"
-    llm_api_key: SecretStr = SecretStr("not-set")
+    llm_api_key: SecretStr = SecretStr("not-set")  <span class="c"># SecretStr hides the value in logs</span>
     llm_model: str = "llama3.2"
-    llm_timeout_seconds: float = Field(default=60.0, gt=0)
+    llm_timeout_seconds: float = Field(default=60.0, gt=0)  <span class="c"># gt=0: must be above 0</span>
 
-    # Batch chat: concurrency limit and retry policy.
-    batch_max_concurrency: int = Field(default=4, ge=1, le=64)
+    <span class="c"># Batch chat: concurrency limit and retry policy.</span>
+    batch_max_concurrency: int = Field(default=4, ge=1, le=64)  <span class="c"># ge/le = lowest/highest allowed</span>
     retry_max_attempts: int = Field(default=3, ge=1, le=10)
     ...
 
 
+<span class="c"># lru_cache: read the environment once, then reuse the same Settings object</span>
 @lru_cache
 def get_settings() -&gt; Settings:
     return Settings()</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// config/BootcampProperties.java (abridged)
+<span class="c">// Spring copies every setting under "bootcamp:" into this record;</span>
+<span class="c">// @Validated checks the rules below at startup, so bad values stop the app early</span>
 @Validated
 @ConfigurationProperties(prefix = "bootcamp")
 public record BootcampProperties(
@@ -414,23 +462,27 @@ public record BootcampProperties(
         @DefaultValue @Valid Batch batch,
         @DefaultValue @Valid Retry retry) {
 
+    <span class="c">// enum = a fixed list of allowed values</span>
     public enum Provider { FAKE, OPENAI }
 
+    <span class="c">// @DefaultValue = used when the setting is missing; @NotBlank = must not be empty</span>
     public record Llm(@DefaultValue("fake") Provider provider, @DefaultValue("llama3.2") @NotBlank String model) {
     }
 
+    <span class="c">// @Min/@Max: startup fails if maxConcurrency is outside 1..64</span>
     public record Batch(@DefaultValue("4") @Min(1) @Max(64) int maxConcurrency) {
     }
     ...
 }
 
 # src/main/resources/application.yml (excerpt)
+<span class="c"># ${NAME:default} = read environment variable NAME, or use the default if it is not set</span>
 bootcamp:
   llm:
     provider: ${BOOTCAMP_LLM_PROVIDER:fake}
     model: ${BOOTCAMP_LLM_MODEL:llama3.2}
   batch:
-    max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}</code></pre></div>
+    max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}  <span class="c"># becomes the maxConcurrency field</span></code></pre></div>
       </div>
       <div class="callout warning">
         <strong>Read configuration at the edge, not in the domain</strong>
@@ -448,13 +500,16 @@ bootcamp:
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/core/logging.py (abridged)
+<span class="c"># ContextVar = a per-request "global": each request sees its own value (default "-")</span>
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 
+<span class="c"># Turns every log record into one line of JSON</span>
 class JsonFormatter(logging.Formatter):
     """One JSON object per line, so log platforms can index every field."""
 
     def format(self, record: logging.LogRecord) -&gt; str:
+        <span class="c"># The fields every log line carries, including the current request's ID</span>
         payload: dict[str, str] = {
             "timestamp": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
@@ -462,27 +517,34 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "request_id": request_id_var.get(),
         }
+        <span class="c"># If an error is being logged, add its stack trace too</span>
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload)</code></pre></div>
+        return json.dumps(payload)</code></pre></div>  <span class="c"># dict -&gt; JSON text</span>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// api/filter/RequestIdFilter.java (abridged)
+<span class="c">// @Component: Spring creates this filter automatically; HIGHEST_PRECEDENCE: it runs first</span>
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
+<span class="c">// OncePerRequestFilter = code that runs exactly once around every HTTP request</span>
 public class RequestIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-ID";
     public static final String MDC_KEY = "requestId";
+    <span class="c">// Allowed ID characters and length; stops callers sneaking fake log lines in</span>
     private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        <span class="c">// Reuse the caller's X-Request-ID if it is valid, otherwise make a new random one</span>
         String incoming = request.getHeader(HEADER);
         String requestId = incoming != null &amp;&amp; VALID.matcher(incoming).matches()
                 ? incoming
                 : UUID.randomUUID().toString().replace("-", "");
+        <span class="c">// MDC = per-thread log context: every log line of this request now includes the ID</span>
         MDC.put(MDC_KEY, requestId);
-        response.setHeader(HEADER, requestId);
+        response.setHeader(HEADER, requestId);  <span class="c">// echo it back to the caller</span>
+        <span class="c">// Run the rest of the request; "finally" always clears the ID so it can't leak</span>
         try {
             chain.doFilter(request, response);
         } finally {
@@ -492,10 +554,11 @@ public class RequestIdFilter extends OncePerRequestFilter {
 }
 
 # application.yml (excerpt) - Spring Boot's built-in structured logging
+<span class="c"># Turn on JSON logs with configuration only, no code</span>
 logging:
   structured:
     format:
-      console: ecs           # one JSON object per log line (Elastic Common Schema)</code></pre></div>
+      console: ecs           <span class="c"># one JSON object per log line (Elastic Common Schema)</span></code></pre></div>
       </div>
       <div class="track-python"><p>A <code>ContextVar</code> is the async-safe equivalent of a thread-local: each
         asyncio task sees its own value, so concurrent requests on one event loop do not overwrite each other's IDs.
@@ -524,19 +587,22 @@ logging:
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/api/errors.py (abridged)
 def register_exception_handlers(app: FastAPI) -&gt; None:
     ...
+    <span class="c"># "When a DomainValidationError escapes a route, answer with this": 422 Unprocessable</span>
     @app.exception_handler(DomainValidationError)
     async def on_domain_validation(request: Request, exc: DomainValidationError) -&gt; JSONResponse:
-        return problem(request, 422, "Invalid request", str(exc))
+        return problem(request, 422, "Invalid request", str(exc))  <span class="c"># problem+json body</span>
 
+    <span class="c"># Shared handler for "try again later" errors: 503 Service Unavailable</span>
     async def on_unavailable(request: Request, exc: Exception) -&gt; JSONResponse:
         logger.warning("LLM provider unavailable: %s", exc)
         return problem(request, 503, "LLM provider unavailable", str(exc))
 
-    # Starlette picks the handler for the most specific class in the exception's MRO,
-    # so these win over the generic LlmError handler below.
+    <span class="c"># Starlette picks the handler for the most specific class in the exception's MRO,</span>
+    <span class="c"># so these win over the generic LlmError handler below.</span>
     app.add_exception_handler(TransientLlmError, on_unavailable)
     app.add_exception_handler(RetryExhaustedError, on_unavailable)
 
+    <span class="c"># Any other LLM failure: 502 Bad Gateway (the upstream service failed)</span>
     @app.exception_handler(LlmError)
     async def on_llm_error(request: Request, exc: LlmError) -&gt; JSONResponse:
         logger.error("LLM provider error: %s", exc)
@@ -548,20 +614,26 @@ def register_exception_handlers(app: FastAPI) -&gt; None:
  * &lt;p&gt;Invalid requests return 422 (not Spring's default 400) so that both tracks honour
  * the same shared API contract.
  */
+<span class="c">// @RestControllerAdvice = one class that handles errors thrown by every controller</span>
 @RestControllerAdvice
+<span class="c">// Extending ResponseEntityExceptionHandler lets us override Spring's built-in error replies</span>
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ...
+    <span class="c">// @ExceptionHandler(X) = run this method whenever an X is thrown: here 422</span>
     @ExceptionHandler(DomainValidationException.class)
     ResponseEntity&lt;Object&gt; onDomainValidation(DomainValidationException ex, WebRequest request) {
+        <span class="c">// problem() builds the standard RFC 9457 error body</span>
         return problem(UNPROCESSABLE, INVALID, ex.getMessage(), request);
     }
 
+    <span class="c">// Temporary provider problems: 503, logged as a warning</span>
     @ExceptionHandler({TransientLlmException.class, RetryExhaustedException.class})
     ResponseEntity&lt;Object&gt; onProviderUnavailable(LlmException ex, WebRequest request) {
         log.warn("LLM provider unavailable: {}", ex.getMessage());
         return problem(HttpStatusCode.valueOf(503), "LLM provider unavailable", ex.getMessage(), request);
     }
 
+    <span class="c">// Any other LLM error: 502. The most specific handler wins, so the two above take priority.</span>
     @ExceptionHandler(LlmException.class)
     ResponseEntity&lt;Object&gt; onProviderError(LlmException ex, WebRequest request) {
         log.error("LLM provider error: {}", ex.getMessage());
@@ -582,13 +654,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/api/schemas.py (abridged)
+<span class="c"># BaseModel = the JSON shape of one batch result; Pydantic checks the types and writes the JSON</span>
 class BatchItem(BaseModel):
     index: int
-    status: Literal["ok", "failed"]
-    reply: str | None
+    status: Literal["ok", "failed"]  <span class="c"># only these two strings</span>
+    reply: str | None  <span class="c"># None (JSON null) when the item failed</span>
     attempts: int
     error: str | None
 
+    <span class="c"># Mapper: copy a domain result into this HTTP shape (the enum becomes its plain string)</span>
     @classmethod
     def from_domain(cls, result: BatchItemResult) -&gt; "BatchItem":
         return cls(
@@ -599,12 +673,16 @@ class BatchItem(BaseModel):
             error=result.error,
         )</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code>// api/dto/ChatDtos.java (abridged)
+<span class="c">// record = a small read-only data class; the annotations are validation rules for the JSON</span>
 public record BatchChatRequest(
+        <span class="c">// 1 to 100 messages, each non-blank and at most 8000 characters</span>
         @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+        <span class="c">// @JsonProperty: the JSON field is called max_concurrency (snake_case), not maxConcurrency</span>
         @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
 }
 
 public record BatchItem(int index, String status, String reply, int attempts, String error) {
+    <span class="c">// Mapper from the domain result to the wire format</span>
     public static BatchItem from(BatchItemResult result) {
         return new BatchItem(result.index(), result.status().wireValue(), result.reply(),
                 result.attempts(), result.error());

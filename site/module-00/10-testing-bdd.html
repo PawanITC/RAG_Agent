@@ -138,14 +138,17 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># tests/unit/test_vector_math.py</span>
+<span class="c"># Property test: a 10x longer vector must not change cosine, but must multiply dot by 10</span>
 def test_cosine_ignores_vector_length_but_dot_does_not() -&gt; None:
-    a, b = [1.0, 2.0], [2.0, 1.0]
-    scaled = [10.0, 20.0]
+    a, b = [1.0, 2.0], [2.0, 1.0]  <span class="c"># two small 2-D vectors</span>
+    scaled = [10.0, 20.0]  <span class="c"># same direction as a, 10 times longer</span>
     cosine, dot = SimilarityMetric.COSINE, SimilarityMetric.DOT
+    <span class="c"># pytest.approx = "equal, allowing for tiny floating-point rounding"</span>
     assert similarity(scaled, b, cosine) == pytest.approx(similarity(a, b, cosine))
     assert similarity(scaled, b, dot) == pytest.approx(10 * similarity(a, b, dot))
 
 
+<span class="c"># parametrize = run the same test once per row below, with a, b and message filled in</span>
 @pytest.mark.parametrize(
     ("a", "b", "message"),
     [
@@ -156,23 +159,29 @@ def test_cosine_ignores_vector_length_but_dot_does_not() -&gt; None:
     ],
 )
 def test_invalid_inputs_are_rejected(a, b, message) -&gt; None:
+    <span class="c"># Passes only if the call raises DomainValidationError whose text contains message</span>
     with pytest.raises(DomainValidationError, match=message):
         similarity(a, b, SimilarityMetric.COSINE)</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// domain/service/VectorMathTest.java</span>
+<span class="c">// @Test = JUnit runs this method as a test</span>
 @Test
 void cosineIgnoresLengthButDotDoesNot() {
+    <span class="c">// scaled points the same way as a but is 10 times longer</span>
     double[] a = {1, 2};
     double[] scaled = {10, 20};
     double[] b = {2, 1};
+    <span class="c">// AssertJ: "should be close to X"; within(...) is the rounding error we allow</span>
     assertThat(VectorMath.similarity(scaled, b, SimilarityMetric.COSINE))
             .isCloseTo(VectorMath.similarity(a, b, SimilarityMetric.COSINE), within(1e-12));
     assertThat(VectorMath.similarity(scaled, b, SimilarityMetric.DOT))
             .isCloseTo(10 * VectorMath.similarity(a, b, SimilarityMetric.DOT), within(1e-9));
 }
 
+<span class="c">// Run once per set of arguments supplied by the invalidInputs() method</span>
 @ParameterizedTest
 @MethodSource("invalidInputs")
 void invalidInputsAreRejected(double[] a, double[] b, String message) {
+    <span class="c">// Passes only if the call throws DomainValidationException with that message text</span>
     assertThatThrownBy(() -&gt; VectorMath.similarity(a, b, SimilarityMetric.COSINE))
             .isInstanceOf(DomainValidationException.class)
             .hasMessageContaining(message);
@@ -213,42 +222,50 @@ void invalidInputsAreRejected(double[] a, double[] b, String message) {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># tests/api/test_api.py - a fake subclass that forces provider errors</span>
+<span class="c"># Reuse the fake, but make complete() always fail with the error we choose</span>
 class ErroringLlm(FakeLlmClient):
     def __init__(self, error: Exception) -&gt; None:
-        super().__init__()
+        super().__init__()  <span class="c"># set up the normal fake first</span>
         self.error = error
 
     async def complete(self, prompt: ChatPrompt) -&gt; str:
-        raise self.error
+        raise self.error  <span class="c"># every chat call fails</span>
 
+<span class="c"># Two runs: a temporary error must give 503, a permanent one 502</span>
 @pytest.mark.parametrize(
     ("error", "status"), [(TransientLlmError("slow"), 503), (LlmError("bad key"), 502)]
 )
 def test_provider_errors_map_to_gateway_statuses(
     make_client: ClientFactory, error: Exception, status: int
 ) -&gt; None:
+    <span class="c"># Build a test app around the failing fake, send a chat, check the problem+json status</span>
     client = make_client(ErroringLlm(error))
     assert_problem(client.post("/chat", json={"message": "x"}), status)</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// api/ProviderErrorMappingTest.java - Mockito replaces the LlmClient bean</span>
+<span class="c">// Start the whole Spring app for this test, with a fake HTTP layer (MockMvc) and the "test" profile</span>
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ProviderErrorMappingTest {
 
+    <span class="c">// @Autowired: Spring hands us MockMvcTester, which sends HTTP requests without a real server</span>
     @Autowired
     private MockMvcTester mvc;
 
+    <span class="c">// Swap the real LlmClient bean for a Mockito mock we can program</span>
     @MockitoBean
     private LlmClient llm;
 
     @Test
     void transientProviderErrorsReturn503() {
+        <span class="c">// Program the mock: any complete() call throws a temporary error, so expect 503</span>
         when(llm.complete(any())).thenThrow(new TransientLlmException("slow"));
         ApiTest.assertProblem(chat(), 503);
     }
 
     @Test
     void permanentProviderErrorsReturn502() {
+        <span class="c">// A permanent error (such as a bad API key) must become 502</span>
         when(llm.complete(any())).thenThrow(new LlmException("bad key"));
         ApiTest.assertProblem(chat(), 502);
     }
@@ -328,32 +345,40 @@ class ProviderErrorMappingTest {
         (<code>&lt;testResource&gt;</code> with <code>targetPath</code> <code>features</code> in <code>pom.xml</code>).</p>
       <span class="code-label">shared/features/batch_chat.feature (abridged)</span>
       <pre><code>Feature: Concurrent batch chat with retries
+  <span class="c"># Free-text user story: who wants it, what they want and why (not executed)</span>
   As an engineer running evaluations
   I want to send many prompts concurrently with automatic retries
   So that transient provider failures do not break a whole experiment
 
+  <span class="c"># Scenario = one concrete example. "flaky:" makes the fake fail on the first try only.</span>
   Scenario: A transient failure is retried and then succeeds
+    <span class="c"># When = the action; the table under it lists the messages to send</span>
     When I send a batch of chat messages with concurrency 1:
       | message      |
       | flaky: hello |
+    <span class="c"># Then = the expected result; the first table row holds the column names</span>
     Then the batch results are:
       | index | status | reply              | attempts |
       | 0     | ok     | Echo: flaky: hello | 2        |
 
+  <span class="c"># "fail:" makes the fake fail every time; the other message must still succeed</span>
   Scenario: A persistent failure is reported without failing the whole batch
     When I send a batch of chat messages with concurrency 2:
       | message    |
       | fail: boom |
       | still fine |
+    <span class="c"># An empty reply cell means no reply; 3 attempts = every allowed retry was used</span>
     Then the batch results are:
       | index | status | reply            | attempts |
       | 0     | failed |                  | 3        |
       | 1     | ok     | Echo: still fine | 1        |</code></pre>
       <span class="code-label">shared/features/vector_similarity.feature (abridged)</span>
       <pre><code>  Scenario Outline: Computing &lt;metric&gt; for two vectors
+    <span class="c"># Scenario Outline = a template: &lt;a&gt;, &lt;b&gt;, &lt;metric&gt;, &lt;value&gt; come from each Examples row</span>
     When I compare vectors "&lt;a&gt;" and "&lt;b&gt;" using "&lt;metric&gt;"
     Then the similarity value is approximately &lt;value&gt;
 
+    <span class="c"># Each table row below runs the scenario once (3 runs here)</span>
     Examples: Cosine similarity depends only on direction
       | a     | b     | metric | value |
       | 1,0   | 0,1   | cosine | 0.0   |
@@ -364,24 +389,30 @@ class ProviderErrorMappingTest {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># tests/bdd/test_features.py - bind every shared feature to pytest</span>
+<span class="c"># scenarios() turns every scenario in the shared .feature files into a pytest test</span>
 from pytest_bdd import scenarios
 from tests.conftest import SHARED_DIR
 
 scenarios(str(SHARED_DIR / "features"))
 
 <span class="c"># tests/bdd/steps/batch_steps.py</span>
+<span class="c"># @when links this Python function to the Gherkin step with the same wording</span>
 @when(
     parsers.parse("I send a batch of chat messages with concurrency {concurrency:d}:"),
+    <span class="c"># {concurrency:d} grabs a whole number from the step text; target_fixture saves the result</span>
     target_fixture="response",
 )
 def send_batch(api: httpx2.Client, concurrency: int, datatable: list[list[str]]) -&gt; httpx2.Response:
+    <span class="c"># Skip the header row and keep the first column of every other row</span>
     messages = [row[0] for row in datatable[1:]]
     return api.post("/chat/batch", json={"messages": messages, "max_concurrency": concurrency})
 
 
+<span class="c"># @then step: compare the HTTP response with the expected table</span>
 @then("the batch results are:")
 def batch_results_are(response: httpx2.Response, datatable: list[list[str]]) -&gt; None:
     assert response.status_code == 200, response.text
+    <span class="c"># Split off the header row, then turn each row into a dict like {"index": "0", ...}</span>
     header, *rows = datatable
     expected = [dict(zip(header, row, strict=True)) for row in rows]
     actual = response.json()["results"]
@@ -389,9 +420,12 @@ def batch_results_are(response: httpx2.Response, datatable: list[list[str]]) -&g
     for want, got in zip(expected, actual, strict=True):
         assert got["index"] == int(want["index"])
         assert got["status"] == want["status"]
+        <span class="c"># A failed item has reply None (JSON null); an empty table cell is "", so treat them alike</span>
         assert (got["reply"] or "") == want["reply"]
         assert got["attempts"] == int(want["attempts"])</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// bdd/CucumberAcceptanceTest.java - JUnit Platform suite</span>
+<span class="c">// A JUnit suite that hands over to Cucumber: find .feature files under "features",</span>
+<span class="c">// look for step code in the bdd package, and print a readable log plus an HTML report</span>
 @Suite
 @IncludeEngines("cucumber")
 @SelectClasspathResource("features")
@@ -401,16 +435,19 @@ class CucumberAcceptanceTest {
 }
 
 <span class="c">// bdd/steps/BatchSteps.java</span>
+<span class="c">// @When links this method to the Gherkin step; {int} captures the number</span>
 @When("I send a batch of chat messages with concurrency {int}:")
 public void iSendABatch(int concurrency, DataTable table) {
+    <span class="c">// asMaps(): each table row becomes a column-name -&gt; cell map; keep the "message" column</span>
     List&lt;String&gt; messages = table.asMaps().stream().map(row -&gt; row.get("message")).toList();
+    <span class="c">// POST the JSON and keep the response in the scenario context for the Then step</span>
     context.response(api.postJson("/chat/batch", Map.of("messages", messages, "max_concurrency", concurrency)));
 }
 
 @Then("the batch results are:")
 public void theBatchResultsAre(DataTable table) {
     // ...
-    // Empty Gherkin cells arrive as null; a failed item has a null reply.
+    <span class="c">// Empty Gherkin cells arrive as null; a failed item has a null reply.</span>
     String reply = got.get("reply").isNull() ? "" : got.get("reply").asString();
     assertThat(reply).isEqualTo(Objects.requireNonNullElse(want.get("reply"), ""));
     // ...
@@ -449,18 +486,22 @@ public void theBatchResultsAre(DataTable table) {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># tests/bdd/conftest.py</span>
+<span class="c"># A fixture = setup code pytest runs and passes to any test or step that asks for "api"</span>
 @pytest.fixture
 def api() -&gt; Iterator[httpx2.Client]:
     base_url = os.getenv("BOOTCAMP_BASE_URL")
+    <span class="c"># Black-box mode: if BOOTCAMP_BASE_URL is set, test that running service over real HTTP</span>
     if base_url:
         with httpx2.Client(base_url=base_url, timeout=30.0) as client:
-            yield client
+            yield client  <span class="c"># give the client to the test</span>
         return
+    <span class="c"># Otherwise run our own app in-process, with the fake LLM and no retry delays</span>
     settings = Settings(llm_provider="fake", retry_base_delay_seconds=0.0, log_level="WARNING")
     with TestClient(create_app(settings)) as client:
         yield client</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// bdd/support/ApiClient.java</span>
 public String baseUrl() {
+    <span class="c">// Use BOOTCAMP_BASE_URL if set (minus trailing slashes), else this test app's random port</span>
     String external = System.getenv("BOOTCAMP_BASE_URL");
     if (external != null &amp;&amp; !external.isBlank()) {
         return external.replaceAll("/+$", "");
@@ -468,18 +509,21 @@ public String baseUrl() {
     return "http://localhost:" + environment.getRequiredProperty("local.server.port");
 }
 
-// HTTP/1.1 on purpose: the JDK client defaults to HTTP/2 and, over plain http://,
-// tries an "Upgrade: h2c" handshake that uvicorn rejects on requests with a body.
+<span class="c">// HTTP/1.1 on purpose: the JDK client defaults to HTTP/2 and, over plain http://,</span>
+<span class="c">// tries an "Upgrade: h2c" handshake that uvicorn rejects on requests with a body.</span>
 private final HttpClient http = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
-        .connectTimeout(Duration.ofSeconds(10))
+        .connectTimeout(Duration.ofSeconds(10))  <span class="c">// give up connecting after 10 s</span>
         .build();</code></pre></div>
       </div>
-      <pre><code>cd modules/00-bootcamp/python
-BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd      # Python suite -&gt; Java service
+      <pre><code>cd modules/00-bootcamp/python  <span class="c"># go into the Python project</span>
+<span class="c"># A variable written before a command applies to that one command only</span>
+BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd      <span class="c"># Python suite -&gt; Java service</span>
 cd ../java
+<span class="c"># -Dtest runs only the Cucumber suite; the flag on the next line stops Maven</span>
+<span class="c"># from failing when a test pattern matches nothing</span>
 BOOTCAMP_BASE_URL=http://localhost:8000 mvn -B test -Dtest=CucumberAcceptanceTest \
-    -Dsurefire.failIfNoSpecifiedTests=false                          # Java suite -&gt; Python service</code></pre>
+    -Dsurefire.failIfNoSpecifiedTests=false                          <span class="c"># Java suite -&gt; Python service</span></code></pre>
       <p>All four combinations (2 suites x 2 services) pass, 17 scenarios each. This is a strong form of evidence: two
         independent implementations agreeing on two independent test harnesses is far less likely to hide a shared bug than either
         alone - the testing analogue of replicating an experiment in a second lab.</p>

@@ -111,27 +111,34 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/retry.py</span>
+<span class="c"># A dataclass auto-writes __init__, __eq__ and __repr__; frozen=True means fields can't change later.</span>
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
+    <span class="c"># Three settings with default values: how many tries, and the shortest/longest wait between them.</span>
     max_attempts: int = 3
     base_delay_seconds: float = 0.05
     max_delay_seconds: float = 2.0
 
+    <span class="c"># Runs right after __init__: the place to reject bad values so a broken policy never exists.</span>
     def __post_init__(self) -&gt; None:
         if self.max_attempts &lt; 1:
             raise ValueError("max_attempts must be at least 1")</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/RetryPolicy.java</span>
+<span class="c">// "record" = a small class that just holds data; Java writes the constructor, getters and equals for you.</span>
 public record RetryPolicy(int maxAttempts, Duration baseDelay, Duration maxDelay) {
 
     public RetryPolicy {                       <span class="c">// compact constructor: no parameter list</span>
+        <span class="c">// Refuse nonsense values up front, so an invalid policy can never be created.</span>
         if (maxAttempts &lt; 1) {
             throw new IllegalArgumentException("maxAttempts must be at least 1");
         }
+        <span class="c">// Fail immediately (with the field name in the error) if a delay is missing.</span>
         Objects.requireNonNull(baseDelay, "baseDelay");
         Objects.requireNonNull(maxDelay, "maxDelay");
     }
 
     public static RetryPolicy defaults() {     <span class="c">// static factory with a meaningful name</span>
+        <span class="c">// 3 tries, starting at a 50 ms wait and never waiting longer than 2 s.</span>
         return new RetryPolicy(3, Duration.ofMillis(50), Duration.ofSeconds(2));
     }
     ...
@@ -139,12 +146,15 @@ public record RetryPolicy(int maxAttempts, Duration baseDelay, Duration maxDelay
       </div>
       <p>The smallest record in the code base shows the same idea plus a <em>named factory</em>:</p>
       <pre><code><span class="c">// java/.../domain/model/ChatPrompt.java</span>
+<span class="c">// A data holder with two values: the user's message and an optional "system" instruction.</span>
 public record ChatPrompt(String message, String system) {
 
+    <span class="c">// Compact constructor: runs on every "new ChatPrompt(...)" to check the input.</span>
     public ChatPrompt {
         Objects.requireNonNull(message, "message");   <span class="c">// system may be null: it is optional</span>
     }
 
+    <span class="c">// Shortcut for the common case: ChatPrompt.of("hi") = a message with no system instruction.</span>
     public static ChatPrompt of(String message) {
         return new ChatPrompt(message, null);
     }
@@ -162,18 +172,24 @@ public record ChatPrompt(String message, String system) {
       <p>Request/response DTOs live together in a holder class with a private constructor, e.g.
         <code>api/dto/ChatDtos.java</code>. Nested records are implicitly <code>static</code>. This keeps one file
         per <em>API area</em> rather than one per tiny type, and the holder name documents the boundary:</p>
-      <pre><code>public final class ChatDtos {
+      <pre><code><span class="c">// A "holder" class: it only groups the request/response records for the chat API in one file.</span>
+public final class ChatDtos {
+    <span class="c">// Private constructor: nobody should ever create a ChatDtos object; it is just a namespace.</span>
     private ChatDtos() {
     }
 
+    <span class="c">// The JSON body of POST /chat. @NotBlank / @Size are validation rules checked before our code runs.</span>
     public record ChatRequest(@NotBlank @Size(max = 8000) String message, @Size(max = 4000) String system) {
+        <span class="c">// Convert the HTTP-shaped object into the domain's own type.</span>
         public ChatPrompt toPrompt() {
             return new ChatPrompt(message, system);
         }
     }
 
+    <span class="c">// The JSON body of POST /chat/batch: 1-100 non-blank messages plus an optional concurrency limit.</span>
     public record BatchChatRequest(
             @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+            <span class="c">// @JsonProperty maps the JSON name "max_concurrency" onto the Java name maxConcurrency.</span>
             @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
     }
     ...
@@ -188,15 +204,18 @@ public record ChatPrompt(String message, String system) {
         (<code>"cosine"</code>). Instead of leaking JSON concerns into the domain with annotations, the enum exposes
         explicit conversion methods:</p>
       <pre><code><span class="c">// java/.../domain/model/SimilarityMetric.java</span>
+<span class="c">// An enum is a fixed list of allowed values: these three are the only metrics that exist.</span>
 public enum SimilarityMetric {
     COSINE,
     DOT,
     EUCLIDEAN;
 
+    <span class="c">// Turn the JSON text "cosine" into the constant COSINE (valueOf looks the name up).</span>
     public static SimilarityMetric fromWireValue(String value) {
         return valueOf(value.toUpperCase(Locale.ROOT));
     }
 
+    <span class="c">// The reverse: turn COSINE back into the lowercase text "cosine" for the JSON response.</span>
     public String wireValue() {
         return name().toLowerCase(Locale.ROOT);
     }
@@ -216,14 +235,18 @@ public enum SimilarityMetric {
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/vector_math.py - match is NOT checked for exhaustiveness at runtime;</span>
 <span class="c"># mypy can check it statically for enums.</span>
+<span class="c"># "match" picks the branch whose case equals the metric, like a tidier if/elif chain.</span>
 match metric:
     case SimilarityMetric.COSINE:
         ...
     case SimilarityMetric.DOT:
+        <span class="c"># Dot product: multiply matching numbers and add them up.</span>
         return float(np.dot(va, vb))
     case SimilarityMetric.EUCLIDEAN:
+        <span class="c"># Straight-line distance between the two vectors (length of their difference).</span>
         return float(np.linalg.norm(va - vb))</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/VectorMath.java</span>
+<span class="c">// A switch "expression": each arrow branch produces the value that the whole switch returns.</span>
 return switch (metric) {
     case COSINE -&gt; cosine(a, b);
     case DOT -&gt; dot(a, b);
@@ -234,11 +257,14 @@ return switch (metric) {
       <p>A sealed interface lists its permitted implementations. Combined with records, it models "one of these
         shapes" precisely. The bootcamp does not need one yet, but agent state machines in later labs do; here is
         the pattern you will use (illustrative, not in the repository):</p>
-      <pre><code>sealed interface Route permits Retrieve, Answer, Refuse { }
+      <pre><code><span class="c">// "sealed" = only the three listed types may implement Route; nobody else can add a fourth.</span>
+sealed interface Route permits Retrieve, Answer, Refuse { }
+<span class="c">// Each allowed shape is a tiny record carrying its own data.</span>
 record Retrieve(String query) implements Route { }
 record Answer(String text) implements Route { }
 record Refuse(String reason) implements Route { }
 
+<span class="c">// Turn any Route into a human-readable sentence.</span>
 String describe(Route route) {
     return switch (route) {                       <span class="c">// exhaustive over the sealed hierarchy</span>
         case Retrieve r -&gt; "search for " + r.query();
@@ -251,22 +277,29 @@ String describe(Route route) {
       <p>The Spring AI adapter walks an exception's cause chain and binds a typed variable in the same expression -
         no cast, no second variable:</p>
       <pre><code><span class="c">// java/.../infrastructure/llm/SpringAiLlmClient.java</span>
+<span class="c">// Turn whatever the OpenAI library threw into one of OUR error types.</span>
 static LlmException translate(Throwable error) {
+    <span class="c">// Errors can wrap other errors; walk down the chain (error, its cause, the cause's cause...).</span>
     for (Throwable t = error; t != null; t = t.getCause()) {
+        <span class="c">// "instanceof X name" = check the type AND give it a typed variable name in one step.</span>
         if (t instanceof LlmException domainError) {
             return domainError;
         }
+        <span class="c">// The provider answered with an HTTP error code.</span>
         if (t instanceof OpenAIServiceException http) {
             String message = "provider returned HTTP " + http.statusCode();
+            <span class="c">// Codes like 429 or 503 are worth retrying ("transient"); others like 401 are not.</span>
             return TRANSIENT_STATUS.contains(http.statusCode())
                     ? new TransientLlmException(message, error)
                     : new LlmException(message, error);
         }
+        <span class="c">// Network trouble or timeouts: the provider could not be reached, so a retry may help.</span>
         if (t instanceof OpenAIIoException || t instanceof OpenAIRetryableException
                 || t instanceof IOException || t instanceof TimeoutException) {
             return new TransientLlmException("provider unreachable: " + t.getMessage(), error);
         }
     }
+    <span class="c">// Nothing recognised: treat it as a permanent (do-not-retry) provider error.</span>
     return new LlmException("provider error: " + error.getMessage(), error);
 }</code></pre>
 
@@ -280,27 +313,35 @@ static LlmException translate(Throwable error) {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># PEP 695 type parameter syntax (Python 3.12+)</span>
+<span class="c"># [T] = "some result type"; whatever type the operation returns, the function returns too.</span>
 async def retry_async[T](
+    <span class="c"># The work to retry: a function with no arguments that we can await to get a T.</span>
     operation: Callable[[], Awaitable[T]],
     policy: RetryPolicy,
+    <span class="c"># "*" = everything after must be passed by name; tests swap in a fake sleep and a seeded rng.</span>
     *,
     sleep: Sleep = asyncio.sleep,
     rng: random.Random | None = None,
-) -&gt; tuple[T, int]:
+) -&gt; tuple[T, int]:   <span class="c"># returns (result, number of attempts used)</span>
     ...</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/Retrier.java</span>
+<span class="c">// &lt;T&gt; = "any type": this record pairs the result with how many tries it took.</span>
 public record Attempted&lt;T&gt;(T value, int attempts) {
 }
 
+<span class="c">// A Supplier is "a function with no inputs that returns a T": the work we may have to repeat.</span>
 public &lt;T&gt; Attempted&lt;T&gt; execute(Supplier&lt;T&gt; operation) {
     int attempt = 1;
     while (true) {
         try {
+            <span class="c">// Success: return straight away with the attempt count.</span>
             return new Attempted&lt;&gt;(operation.get(), attempt);
         } catch (TransientLlmException e) {
+            <span class="c">// Out of tries: give up with an error that remembers how many we made.</span>
             if (attempt &gt;= policy.maxAttempts()) {
                 throw new RetryExhaustedException(attempt, e);
             }
+            <span class="c">// Otherwise wait a random, growing delay and loop round for another try.</span>
             pause(policy.backoff(attempt, random.get()));
             attempt++;
         }
@@ -318,15 +359,19 @@ public &lt;T&gt; Attempted&lt;T&gt; execute(Supplier&lt;T&gt; operation) {
       <p>A functional interface has exactly one abstract method, so any lambda or method reference with a matching
         signature implements it. <code>Retrier</code> needs to sleep and to draw random numbers - two things that make
         tests slow and nondeterministic. Both are injected:</p>
-      <pre><code>@FunctionalInterface
+      <pre><code><span class="c">// An interface with exactly one method, so any lambda or method reference can stand in for it.</span>
+@FunctionalInterface
 public interface Sleeper {
     void sleep(Duration duration) throws InterruptedException;
 }
 
+<span class="c">// Convenience constructor: plugs in the real sleep and random-number source.</span>
 public Retrier(RetryPolicy policy) {
+    <span class="c">// "Thread::sleep" is a method reference: "use Thread.sleep as the Sleeper".</span>
     this(policy, Thread::sleep, ThreadLocalRandom::current);     <span class="c">// production defaults</span>
 }
 
+<span class="c">// Full constructor: tests pass a fake sleeper (records delays) and a seeded random generator.</span>
 public Retrier(RetryPolicy policy, Sleeper sleeper, Supplier&lt;RandomGenerator&gt; random) { ... }</code></pre>
       <p>In <code>RetrierTest</code> the sleeper is <code>sleeps::add</code> (record the delays, never block) and the
         random source is a seeded <code>SplittableRandom</code>. <code>Supplier&lt;RandomGenerator&gt;</code> rather
@@ -354,14 +399,17 @@ public Retrier(RetryPolicy policy, Sleeper sleeper, Supplier&lt;RandomGenerator&
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># api/routes/chat.py</span>
+<span class="c"># Run the whole batch, then convert each domain result into its JSON shape (a list comprehension).</span>
 results = await service.run(body.messages, body.max_concurrency)
 return BatchChatResponse(results=[BatchItem.from_domain(r) for r in results])</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// api/ChatController.java</span>
+<span class="c">// Run the batch, then stream over the results: map each one to its JSON shape and collect a list.</span>
 return new BatchChatResponse(batchChatService.run(request.messages(), request.maxConcurrency())
         .stream().map(BatchItem::from).toList());
 
 <span class="c">// api/dto/MathDtos.java - unboxing List&lt;Double&gt; into a primitive double[]</span>
 public static double[] toArray(List&lt;Double&gt; values) {
+    <span class="c">// Turn each boxed Double object into a plain number, then gather them into a fast double[] array.</span>
     return values.stream().mapToDouble(Double::doubleValue).toArray();
 }</code></pre></div>
       </div>
@@ -392,22 +440,28 @@ public static double[] toArray(List&lt;Double&gt; values) {
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># domain/errors.py</span>
+<span class="c"># A special kind of LlmError: "we kept retrying and it still failed".</span>
 class RetryExhaustedError(LlmError):
     """A transient failure persisted after every allowed attempt (HTTP 503)."""
 
     def __init__(self, attempts: int, cause: Exception) -&gt; None:
+        <span class="c"># Build a readable message for the parent class, then remember the attempt count.</span>
         super().__init__(f"gave up after {attempts} attempts: {cause}")
         self.attempts = attempts</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// domain/error/RetryExhaustedException.java</span>
+<span class="c">// "extends LlmException" = this is a more specific kind of LLM error (unchecked, so no "throws" needed).</span>
 public class RetryExhaustedException extends LlmException {
 
+    <span class="c">// "final" = set once in the constructor and never changed afterwards.</span>
     private final int attempts;
 
     public RetryExhaustedException(int attempts, Throwable cause) {
+        <span class="c">// Pass a readable message AND the original error up, so logs keep the full story.</span>
         super("gave up after %d attempts: %s".formatted(attempts, cause.getMessage()), cause);
         this.attempts = attempts;
     }
 
+    <span class="c">// Read-only access to how many tries were made.</span>
     public int attempts() {
         return attempts;
     }
@@ -444,19 +498,23 @@ public class RetryExhaustedException extends LlmException {
 &lt;artifactId&gt;bootcamp-java&lt;/artifactId&gt;
 &lt;version&gt;0.1.0&lt;/version&gt;
 
+<span class="c">&lt;!-- Named values (like variables) reused below with ${...}; one place to bump a version --&gt;</span>
 &lt;properties&gt;
     &lt;java.version&gt;21&lt;/java.version&gt;
     &lt;spring-ai.version&gt;2.1.1&lt;/spring-ai.version&gt;
     &lt;cucumber.version&gt;8.1.0&lt;/cucumber.version&gt;
+    <span class="c">&lt;!-- Where the Gherkin files shared with the Python track live, one folder up --&gt;</span>
     &lt;shared.features.dir&gt;${project.basedir}/../shared/features&lt;/shared.features.dir&gt;
 &lt;/properties&gt;
 
 &lt;dependencyManagement&gt;                           <span class="c">&lt;!-- BOMs: pin versions of whole families --&gt;</span>
     &lt;dependencies&gt;
+        <span class="c">&lt;!-- Spring AI's "bill of materials": a list of compatible versions for all its libraries --&gt;</span>
         &lt;dependency&gt;
             &lt;groupId&gt;org.springframework.ai&lt;/groupId&gt;
             &lt;artifactId&gt;spring-ai-bom&lt;/artifactId&gt;
             &lt;version&gt;${spring-ai.version}&lt;/version&gt;
+            <span class="c">&lt;!-- type pom + scope import = "copy its version list into ours", not a real library --&gt;</span>
             &lt;type&gt;pom&lt;/type&gt;
             &lt;scope&gt;import&lt;/scope&gt;
         &lt;/dependency&gt;
@@ -498,10 +556,13 @@ public class RetryExhaustedException extends LlmException {
       <p>The feature files live <em>outside</em> the Java project, in <code>../shared/features</code>, so Python and
         Java read the very same files. Maven copies them into <code>target/test-classes/features</code> during the
         <code>process-test-resources</code> phase:</p>
-      <pre><code>&lt;testResources&gt;
+      <pre><code><span class="c">&lt;!-- Folders whose files are copied onto the test classpath before tests run --&gt;</span>
+&lt;testResources&gt;
+    <span class="c">&lt;!-- Keep the normal default folder (listing our own replaces the default list) --&gt;</span>
     &lt;testResource&gt;
         &lt;directory&gt;src/test/resources&lt;/directory&gt;
     &lt;/testResource&gt;
+    <span class="c">&lt;!-- Also copy the shared .feature files, into a "features" subfolder --&gt;</span>
     &lt;testResource&gt;
         &lt;directory&gt;${shared.features.dir}&lt;/directory&gt;
         &lt;targetPath&gt;features&lt;/targetPath&gt;
@@ -570,12 +631,15 @@ public class RetryExhaustedException extends LlmException {
         <code>@ConditionalOnProperty</code> make it overridable. The bootcamp uses the same mechanism for its own
         adapter choice:</p>
       <pre><code><span class="c">// config/LlmConfiguration.java</span>
+<span class="c">// @Bean = "Spring, create this object once and hand it to anyone who needs an LlmClient".</span>
 @Bean
+<span class="c">// Only create it when bootcamp.llm.provider=fake, or when the setting is missing (the safe default).</span>
 @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "fake", matchIfMissing = true)
 LlmClient fakeLlmClient() {
     return new FakeLlmClient();
 }
 
+<span class="c">// The real client, created only when provider=openai; Spring passes in the builder and settings.</span>
 @Bean
 @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "openai")
 LlmClient springAiLlmClient(ChatClient.Builder chatClientBuilder, BootcampProperties properties) {
@@ -594,35 +658,45 @@ LlmClient springAiLlmClient(ChatClient.Builder chatClientBuilder, BootcampProper
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># core/config.py - pydantic-settings</span>
+<span class="c"># BaseSettings fills each field from environment variables, e.g. BOOTCAMP_LLM_PROVIDER -&gt; llm_provider.</span>
 class Settings(BaseSettings):
+    <span class="c"># Look for variables starting with BOOTCAMP_, also read a local .env file, ignore unknown ones.</span>
     model_config = SettingsConfigDict(env_prefix="BOOTCAMP_", env_file=".env", extra="ignore")
 
+    <span class="c"># Literal = only these exact strings are allowed. Field(ge=..., le=...) = allowed number range.</span>
     llm_provider: Literal["fake", "openai"] = "fake"
     batch_max_concurrency: int = Field(default=4, ge=1, le=64)
     retry_max_attempts: int = Field(default=3, ge=1, le=10)
     retry_base_delay_seconds: float = Field(default=0.05, ge=0)
     ...</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// config/BootcampProperties.java</span>
+<span class="c">// @Validated = check the rules below at startup; the app refuses to start with bad settings.</span>
 @Validated
+<span class="c">// Fill this record from every setting that starts with "bootcamp." (YAML, env vars, flags).</span>
 @ConfigurationProperties(prefix = "bootcamp")
 public record BootcampProperties(
+        <span class="c">// Bare @DefaultValue = "if nothing is set, build this group from its own defaults".</span>
         @DefaultValue @Valid Llm llm,
         @DefaultValue @Valid Batch batch,
         @DefaultValue @Valid Retry retry) {
 
     public enum Provider { FAKE, OPENAI }
 
+    <span class="c">// bootcamp.llm.*: which provider to use and which model name to ask for.</span>
     public record Llm(@DefaultValue("fake") Provider provider, @DefaultValue("llama3.2") @NotBlank String model) {
     }
 
+    <span class="c">// bootcamp.batch.*: default number of LLM calls allowed at the same time (1 to 64).</span>
     public record Batch(@DefaultValue("4") @Min(1) @Max(64) int maxConcurrency) {
     }
 
+    <span class="c">// bootcamp.retry.*: how many tries and how long to wait between them (in seconds).</span>
     public record Retry(
             @DefaultValue("3") @Min(1) @Max(10) int maxAttempts,
             @DefaultValue("0.05") @DecimalMin("0.0") double baseDelaySeconds,
             @DefaultValue("2.0") @DecimalMin("0.0") double maxDelaySeconds) {
 
+        <span class="c">// Convert the seconds number into a Java Duration (via nanoseconds, rounded).</span>
         public Duration baseDelay() {
             return Duration.ofNanos(Math.round(baseDelaySeconds * 1e9));
         }
@@ -633,12 +707,14 @@ public record BootcampProperties(
       <p>The records are discovered by <code>@ConfigurationPropertiesScan</code> on <code>BootcampApplication</code>.
         Environment variables reach them through placeholders in <code>application.yml</code>, which keeps the
         variable names <em>identical</em> to the Python track:</p>
-      <pre><code>bootcamp:
+      <pre><code><span class="c"># ${NAME:default} = "use environment variable NAME if it is set, otherwise use the default".</span>
+bootcamp:
   llm:
     provider: ${BOOTCAMP_LLM_PROVIDER:fake}
     model: ${BOOTCAMP_LLM_MODEL:llama3.2}
   batch:
     max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}
+  <span class="c"># Same variable names as the Python track, so one .env file configures both services.</span>
   retry:
     max-attempts: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:3}
     base-delay-seconds: ${BOOTCAMP_RETRY_BASE_DELAY_SECONDS:0.05}
@@ -655,6 +731,7 @@ public record BootcampProperties(
         <code>src/test/resources/application-test.yml</code> on top of <code>application.yml</code>: the fake LLM, zero
         retry delay, and human-readable logs instead of JSON.</p>
       <pre><code><span class="c"># application-test.yml</span>
+<span class="c"># Tests always use the fake LLM and never wait between retries, so they are fast and offline.</span>
 bootcamp:
   llm:
     provider: fake
@@ -662,9 +739,11 @@ bootcamp:
     base-delay-seconds: 0.0
 
 logging:
+  <span class="c"># An empty format turns JSON logs off: plain, human-readable lines while testing.</span>
   structured:
     format:
       console: ""
+  <span class="c"># Only show warnings and errors, so test output stays quiet.</span>
   level:
     root: WARN</code></pre>
       <h3 id="composition-root">Keeping Spring out of the domain</h3>
@@ -673,11 +752,14 @@ logging:
         compiles and unit-tests without starting a Spring context (the domain tests run in milliseconds), and the
         architecture rule "the domain depends on nothing" is visible in the imports. <a href="09-architecture.html">Chapter 9</a>
         develops this in depth.</p>
-      <pre><code>@Configuration(proxyBeanMethods = false)
+      <pre><code><span class="c">// The "composition root": the one place where plain domain objects are built and wired together.</span>
+@Configuration(proxyBeanMethods = false)
 public class ServiceConfiguration {
 
+    <span class="c">// Spring calls this once, passing in the chosen LlmClient and the typed settings.</span>
     @Bean
     BatchChatService batchChatService(LlmClient llm, BootcampProperties properties) {
+        <span class="c">// Turn the settings into a RetryPolicy, then build the service with plain "new" (no Spring magic).</span>
         BootcampProperties.Retry retry = properties.retry();
         RetryPolicy policy = new RetryPolicy(retry.maxAttempts(), retry.baseDelay(), retry.maxDelay());
         return new BatchChatService(llm, new Retrier(policy), properties.batch().maxConcurrency());
@@ -686,11 +768,16 @@ public class ServiceConfiguration {
 }</code></pre>
 
       <h2 id="run-it">Run it</h2>
-      <pre><code>cd modules/00-bootcamp/java
-mvn -B verify                                   # all tests + executable jar
-java -jar target/bootcamp-java.jar              # http://localhost:8080
-BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_MODEL=llama3.2 java -jar target/bootcamp-java.jar   # talk to Ollama
-mvn -B test -Dtest=VectorMathTest               # one test class</code></pre>
+      <pre><code><span class="c"># Go to the Java project folder.</span>
+cd modules/00-bootcamp/java
+<span class="c"># -B = batch mode (no colours/prompts). "verify" compiles, runs every test and builds the jar.</span>
+mvn -B verify                                   <span class="c"># all tests + executable jar</span>
+<span class="c"># Start the service from the jar it just built.</span>
+java -jar target/bootcamp-java.jar              <span class="c"># http://localhost:8080</span>
+<span class="c"># Setting variables in front of a command applies them to that command only: here, use a real model.</span>
+BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_MODEL=llama3.2 java -jar target/bootcamp-java.jar   <span class="c"># talk to Ollama</span>
+<span class="c"># Run just one test class instead of the whole suite.</span>
+mvn -B test -Dtest=VectorMathTest               <span class="c"># one test class</span></code></pre>
 
       <section class="check">
         <h2 id="check">Check your understanding</h2>

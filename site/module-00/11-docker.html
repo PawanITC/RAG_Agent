@@ -173,18 +173,25 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/Dockerfile (comments abridged)</span>
+<span class="c"># a build-time variable, so the Python version is set in one place</span>
 ARG PYTHON_VERSION=3.12
 
+<span class="c"># stage 1 ("builder"): has the tools to install packages; it is thrown away at the end</span>
 FROM python:${PYTHON_VERSION}-slim AS builder
+<span class="c"># copy the uv binary out of its official image (pinned version 0.14.0)</span>
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+<span class="c"># precompile .py files, copy instead of link, never download Python, install into /opt/venv</span>
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/opt/venv
+<span class="c"># all following commands run inside /build</span>
 WORKDIR /build
 
 <span class="c"># Dependencies first: this layer is cached until pyproject.toml or uv.lock change.</span>
 COPY pyproject.toml uv.lock ./
+<span class="c"># --mount=type=cache keeps downloaded packages between builds, without putting them in the image</span>
+<span class="c"># --locked = use exactly uv.lock; --no-dev = skip test tools; --no-install-project = libraries only</span>
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 
@@ -193,47 +200,69 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
+<span class="c"># stage 2 ("runtime"): a clean, small image that receives only the finished virtual environment</span>
 FROM python:${PYTHON_VERSION}-slim AS runtime
+<span class="c"># create an unprivileged user "app" (id 10001) with no home folder and no login shell</span>
 RUN groupadd --system --gid 10001 app \
  &amp;&amp; useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+<span class="c"># take just the installed packages from the builder stage</span>
 COPY --from=builder /opt/venv /opt/venv
+<span class="c"># put the venv first on PATH; print logs immediately; do not write .pyc files at runtime</span>
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
+<span class="c"># from here on, run as the non-root user (safer if the app is ever compromised)</span>
 USER app
+<span class="c"># document that the service listens on port 8000</span>
 EXPOSE 8000
+<span class="c"># Docker calls /health every 10 seconds; 3 failures in a row mark the container "unhealthy"</span>
+<span class="c"># (uses Python itself because the slim image has no curl)</span>
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
   CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+<span class="c"># the command that starts the web server; 0.0.0.0 = accept connections from outside the container</span>
 CMD ["uvicorn", "bootcamp.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># java/Dockerfile (comments abridged)</span>
+<span class="c"># stage 1 ("build"): an image with Maven and JDK 21 to compile the code</span>
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
 <span class="c"># Dependencies first: cached until pom.xml changes.</span>
+<span class="c"># copy only the dependency list and download every library once (-B = batch, -q = quiet)</span>
 COPY pom.xml .
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline
 
+<span class="c"># copy the source, build the jar without running tests (CI runs those separately),</span>
+<span class="c"># then split the jar into layers: libraries, loader, snapshot libraries, our own code</span>
 COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
  &amp;&amp; java -Djarmode=tools -jar target/bootcamp-java.jar extract --layers --launcher --destination target/extracted
 
+<span class="c"># stage 2 ("runtime"): only a Java runtime (JRE), no compiler or Maven</span>
 FROM eclipse-temurin:21-jre AS runtime
+<span class="c"># install curl for the health check, delete the package lists to save space,</span>
+<span class="c"># and create the unprivileged "app" user</span>
 RUN apt-get update \
  &amp;&amp; apt-get install -y --no-install-recommends curl \
  &amp;&amp; rm -rf /var/lib/apt/lists/* \
  &amp;&amp; groupadd --system --gid 10001 app \
  &amp;&amp; useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+<span class="c"># working folder for the application files</span>
 WORKDIR /app
 <span class="c"># Least-frequently-changing layers first, so a code change only rebuilds the last layer.</span>
 COPY --from=build /build/target/extracted/dependencies/ ./
 COPY --from=build /build/target/extracted/spring-boot-loader/ ./
 COPY --from=build /build/target/extracted/snapshot-dependencies/ ./
 COPY --from=build /build/target/extracted/application/ ./
+<span class="c"># run as the non-root user</span>
 USER app
+<span class="c"># document that the service listens on port 8080</span>
 EXPOSE 8080
+<span class="c"># let Java use up to 75% of the container's memory limit, and exit at once if it runs out (so Docker can restart it)</span>
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+<span class="c"># health check with curl: -f fails on HTTP errors, -sS = quiet but still show errors</span>
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
   CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]
+<span class="c"># start Spring Boot's launcher, which loads our code from the extracted layers</span>
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]</code></pre></div>
       </div>
 
@@ -287,7 +316,9 @@ ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]</code>
         </table>
       </div>
       <p>We verified the user at run time:</p>
-      <pre><code>$ docker compose exec bootcamp-python id
+      <pre><code><span class="c note">// ask each container which user it runs as</span>
+$ docker compose exec bootcamp-python id
+<span class="c note">// output: user id 10001 named "app", i.e. not root (uid 0)</span>
 uid=10001(app) gid=10001(app) groups=10001(app)
 $ docker compose exec bootcamp-java id
 uid=10001(app) gid=10001(app) groups=10001(app)</code></pre>
@@ -335,6 +366,8 @@ uid=10001(app) gid=10001(app) groups=10001(app)</code></pre>
       <p>Compose describes multiple services, their configuration and how they connect. Ours runs both tracks side by side, with an
         optional local LLM.</p>
       <pre><code><span class="c"># modules/00-bootcamp/compose.yaml (abridged)</span>
+<span class="c"># "x-" = a reusable block Docker ignores on its own; "&amp;bootcamp-env" names it so it can be reused</span>
+<span class="c"># ${NAME:-default} = use the variable from your shell or .env file, otherwise the default</span>
 x-bootcamp-env: &amp;bootcamp-env
   BOOTCAMP_LLM_PROVIDER: ${BOOTCAMP_LLM_PROVIDER:-fake}
   BOOTCAMP_LLM_BASE_URL: ${BOOTCAMP_LLM_BASE_URL:-http://ollama:11434/v1}
@@ -344,34 +377,45 @@ x-bootcamp-env: &amp;bootcamp-env
   BOOTCAMP_RETRY_MAX_ATTEMPTS: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:-3}
   BOOTCAMP_LOG_LEVEL: ${BOOTCAMP_LOG_LEVEL:-INFO}
 
+<span class="c"># each service becomes one container</span>
 services:
   bootcamp-python:
+    <span class="c"># build the image from the Dockerfile in ./python and tag it bootcamp-python:local</span>
     build: ./python
     image: bootcamp-python:local
+    <span class="c"># "*bootcamp-env" pastes in the shared environment block defined above</span>
     environment: *bootcamp-env
+    <span class="c"># "host:container": localhost:8000 on your machine reaches port 8000 in the container</span>
     ports: ["8000:8000"]
+    <span class="c"># hardening: read-only filesystem except an in-memory /tmp, and no gaining extra privileges</span>
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
+    <span class="c"># restart automatically after a crash, unless you stopped it yourself</span>
     restart: unless-stopped
+    <span class="c"># compose's own health check, used by "docker compose up --wait"</span>
     healthcheck:
       test: ["CMD", "python", "-c", "..."]
       interval: 5s
       retries: 10
 
+  <span class="c"># the Java service: same settings, on port 8080</span>
   bootcamp-java:
     build: ./java
     image: bootcamp-java:local
     environment: *bootcamp-env
     ports: ["8080:8080"]
-    # ... same hardening, curl health check, start_period: 20s
+    <span class="c"># ... same hardening, curl health check, start_period: 20s</span>
 
+  <span class="c"># optional local LLM server; only starts when you ask for the "local-llm" profile</span>
   ollama:
     image: ollama/ollama:latest
     profiles: ["local-llm"]
     ports: ["11434:11434"]
+    <span class="c"># keep downloaded models in a named volume so they survive container restarts</span>
     volumes: ["ollama-models:/root/.ollama"]
 
+<span class="c"># declare the named volume used above</span>
 volumes:
   ollama-models:</code></pre>
       <ul>
@@ -397,19 +441,24 @@ volumes:
                  +-------- http://ollama:11434/v1 ----------+</div>
 
       <h2 id="cheatsheet">Command cheat sheet</h2>
-      <pre><code>docker compose up --build --wait          # build images, start, block until healthy
-docker compose ps                         # status and health
-docker compose logs -f bootcamp-java      # follow logs (JSON lines)
-docker compose exec bootcamp-python id    # run a command in a running container
-docker compose --profile local-llm up -d  # also start Ollama
+      <pre><code><span class="c"># everyday compose commands, run from modules/00-bootcamp</span>
+docker compose up --build --wait          <span class="c"># build images, start, block until healthy</span>
+docker compose ps                         <span class="c"># status and health</span>
+docker compose logs -f bootcamp-java      <span class="c"># follow logs (JSON lines)</span>
+docker compose exec bootcamp-python id    <span class="c"># run a command in a running container</span>
+docker compose --profile local-llm up -d  <span class="c"># also start Ollama</span>
+<span class="c"># download the llama3.2 model into the Ollama container</span>
 docker compose exec ollama ollama pull llama3.2
-docker compose down                       # stop and remove containers and network
-docker compose down -v                    # ... and named volumes (deletes models)
+docker compose down                       <span class="c"># stop and remove containers and network</span>
+docker compose down -v                    <span class="c"># ... and named volumes (deletes models)</span>
 
-docker build -t bootcamp-python:local python/     # build one image directly
-docker images | grep bootcamp                     # sizes
-docker history bootcamp-java:local                # layer-by-layer sizes
+<span class="c"># plain docker commands for a single image</span>
+docker build -t bootcamp-python:local python/     <span class="c"># build one image directly</span>
+docker images | grep bootcamp                     <span class="c"># sizes</span>
+docker history bootcamp-java:local                <span class="c"># layer-by-layer sizes</span>
+<span class="c"># show which user the image runs as (should be "app", not root)</span>
 docker inspect --format '{{.Config.User}}' bootcamp-java:local
+<span class="c"># run one container by hand with the same hardening; --rm deletes it when it stops</span>
 docker run --rm -p 8000:8000 --read-only --tmpfs /tmp bootcamp-python:local</code></pre>
 
       <section class="check">

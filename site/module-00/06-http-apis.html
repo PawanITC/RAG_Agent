@@ -154,7 +154,9 @@
         3.1 aligns its schema language fully with JSON Schema 2020-12, which is why nullable fields are written
         <code>type: [string, "null"]</code> instead of 3.0's <code>nullable: true</code>.</p>
       <pre><code><span class="c"># modules/00-bootcamp/shared/openapi.yaml (abridged)</span>
+<span class="c"># Which version of the OpenAPI format this file follows (3.1 = schemas are plain JSON Schema)</span>
 openapi: 3.1.0
+<span class="c"># "info" = the cover page: the API's name and the house rules every endpoint obeys</span>
 info:
   title: RAG Course - Module 0 Bootcamp Service
   description: |
@@ -162,49 +164,62 @@ info:
     - JSON field names are snake_case.
     - Invalid requests return HTTP 422 with an RFC 9457 `application/problem+json` body.
     - Every response carries an `X-Request-ID` header (echoed if the client sent a valid one).
+<span class="c"># "servers" = where the API can be reached; both tracks serve the very same contract</span>
 servers:
   - url: http://localhost:8000
     description: Python track (FastAPI)
   - url: http://localhost:8080
     description: Java track (Spring Boot)
+<span class="c"># "paths" = the list of URLs; here: what a POST to /chat/batch accepts and returns</span>
 paths:
   /chat/batch:
     post:
-      operationId: chatBatch
+      operationId: chatBatch                <span class="c"># a unique name for this operation (code generators use it)</span>
       requestBody:
         required: true
         content:
           application/json:
+            <span class="c"># "$ref" = "see the definition further down" instead of repeating it here</span>
             schema: { $ref: "#/components/schemas/BatchChatRequest" }
+      <span class="c"># The possible answers: 200 = success, 422 = the request body broke a rule</span>
       responses:
         "200": ...
         "422": { $ref: "#/components/responses/InvalidRequest" }
+<span class="c"># "components" = reusable building blocks that the paths above point to</span>
 components:
   schemas:
     BatchChatRequest:
       type: object
-      required: [messages]
+      required: [messages]                  <span class="c"># the client must always send "messages"</span>
       properties:
+        <span class="c"># A list of 1 to 100 texts, each 1 to 8000 characters long</span>
         messages:
           type: array
           minItems: 1
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 8000 }
+        <span class="c"># Optional: a whole number from 1 to 64, or null ("not set" - the server picks a default)</span>
         max_concurrency: { type: [integer, "null"], minimum: 1, maximum: 64 }</code></pre>
       <p>Each constraint in the schema has a counterpart in both implementations:</p>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/schemas.py (abridged)</span>
+<span class="c"># "Annotated" glues rules onto a type: a str of 1-8000 chars that is not only spaces</span>
 MessageText = Annotated[
     str, StringConstraints(min_length=1, max_length=8000), AfterValidator(_not_blank)
 ]
 
+<span class="c"># A Pydantic model: FastAPI checks incoming JSON against these fields before your code runs</span>
 class BatchChatRequest(BaseModel):
+    <span class="c"># 1 to 100 messages; "ge/le" = greater-or-equal / less-or-equal; "| None = None" = optional</span>
     messages: Annotated[list[MessageText], Field(min_length=1, max_length=100)]
     max_concurrency: Annotated[int, Field(ge=1, le=64)] | None = None</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/dto/ChatDtos.java (abridged)</span>
+<span class="c">// A "record" = a small immutable data class; Java writes the constructor and getters for you</span>
 public record BatchChatRequest(
+        <span class="c">// @-annotations are Bean Validation rules: 1-100 non-blank strings of at most 8000 chars</span>
         @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+        <span class="c">// @JsonProperty maps the snake_case JSON name; "Integer" (not int) so it may be null</span>
         @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
 }</code></pre></div>
       </div>
@@ -233,11 +248,15 @@ public record BatchChatRequest(
           </tbody>
         </table>
       </div>
-      <pre><code>$ curl -s -i localhost:8080/chat -H 'content-type: application/json' -d '{"message": "   "}'
+      <pre><code><span class="c note">// Send a message that is only spaces; -i also prints the status line and headers</span>
+$ curl -s -i localhost:8080/chat -H 'content-type: application/json' -d '{"message": "   "}'
+<span class="c note">// 422 = "I understood your JSON, but its content breaks a rule"</span>
 HTTP/1.1 422
 Content-Type: application/problem+json
 X-Request-ID: 3f2c9a0e8b7d4c61a5f0e2d9c8b7a6f5
+<span class="c note">// The server generated a tracking id because the client did not send one</span>
 
+<span class="c note">// The RFC 9457 error body: a summary, the status again, and which field was wrong and why</span>
 {"title":"Invalid request","status":422,"detail":"The request failed validation.",
  "instance":"/chat","errors":[{"field":"message","message":"must not be blank"}]}</code></pre>
       <div class="callout warning">
@@ -251,15 +270,20 @@ X-Request-ID: 3f2c9a0e8b7d4c61a5f0e2d9c8b7a6f5
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/errors.py (abridged)</span>
+<span class="c"># Helper that builds one standard error response; "**extra" collects any additional named fields</span>
 def problem(request: Request, status: int, title: str, detail: str, **extra: Any) -&gt; JSONResponse:
     body = {"type": "about:blank", "title": title, "status": status, "detail": detail,
             "instance": request.url.path, **extra}
+    <span class="c"># Send it with the error status and the "application/problem+json" content type</span>
     return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON)
 
 
 def register_exception_handlers(app: FastAPI) -&gt; None:
+    <span class="c"># The @ decorator registers the function below: "call me whenever validation fails"</span>
     @app.exception_handler(RequestValidationError)
     async def on_request_validation(request: Request, exc: RequestValidationError) -&gt; JSONResponse:
+        <span class="c"># Turn Pydantic's error list into simple {field, message} pairs (a list comprehension);</span>
+        <span class="c"># loc[1:] drops the leading "body" so the field reads e.g. "messages.0"</span>
         errors = [
             {
                 "field": ".".join(str(part) for part in error["loc"][1:]) or "body",
@@ -278,16 +302,20 @@ def register_exception_handlers(app: FastAPI) -&gt; None:
 
     @app.exception_handler(LlmError)
     async def on_llm_error(request: Request, exc: LlmError) -&gt; JSONResponse:
+        <span class="c"># 502 "Bad Gateway" = the service is fine, but the AI provider behind it failed</span>
         return problem(request, 502, "LLM provider error", str(exc))</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/error/ApiExceptionHandler.java (abridged)</span>
+<span class="c">// @RestControllerAdvice = one central class that turns exceptions from ANY controller into responses</span>
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);
 
+    <span class="c">// Spring calls this when @Valid finds a broken rule; we override its default (a plain 400)</span>
     @Override
     protected ResponseEntity&lt;Object&gt; handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        <span class="c">// Walk the field errors as a stream and map each one to a small {field, message} map</span>
         List&lt;Map&lt;String, String&gt;&gt; errors = ex.getBindingResult().getFieldErrors().stream()
                 .map(e -&gt; Map.of("field", e.getField(),
                         "message", Objects.requireNonNullElse(e.getDefaultMessage(), "invalid value")))
@@ -295,11 +323,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return invalid(request, "The request failed validation.", errors);   <span class="c">// 422, not 400</span>
     }
 
+    <span class="c">// 503 "Service Unavailable" = the provider is temporarily down; trying again later may work</span>
     @ExceptionHandler({TransientLlmException.class, RetryExhaustedException.class})
     ResponseEntity&lt;Object&gt; onProviderUnavailable(LlmException ex, WebRequest request) {
         return problem(HttpStatusCode.valueOf(503), "LLM provider unavailable", ex.getMessage(), request);
     }
 
+    <span class="c">// Any other provider failure becomes 502 "Bad Gateway"</span>
     @ExceptionHandler(LlmException.class)
     ResponseEntity&lt;Object&gt; onProviderError(LlmException ex, WebRequest request) {
         return problem(HttpStatusCode.valueOf(502), "LLM provider error", ex.getMessage(), request);
@@ -307,8 +337,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static ResponseEntity&lt;Object&gt; problem(HttpStatusCode status, String title, String detail,
             WebRequest request) {
+        <span class="c">// ProblemDetail is Spring's built-in RFC 9457 error object</span>
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setTitle(title);
+        <span class="c">// "instanceof ... servlet" checks the type and names it in one go; used to fill "instance"</span>
         if (request instanceof ServletWebRequest servlet) {
             problem.setInstance(URI.create(servlet.getRequest().getRequestURI()));
         }
@@ -332,36 +364,44 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/middleware.py</span>
 REQUEST_ID_HEADER = "X-Request-ID"
+<span class="c"># Allowed ids: 1-128 letters, digits, dots, underscores or dashes (blocks junk like newlines)</span>
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 
+<span class="c"># A middleware wraps the whole app: every request passes through it on the way in and out</span>
 class RequestIdMiddleware:
     def __init__(self, app: ASGIApp) -&gt; None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -&gt; None:
+        <span class="c"># Not an HTTP request (e.g. startup events)? Pass it straight through untouched</span>
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        <span class="c"># Reuse the client's id if it is valid, otherwise make a random new one</span>
         incoming = dict(scope["headers"]).get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)          <span class="c"># contextvar read by the log formatter</span>
 
+        <span class="c"># Wrap "send" so the header is added at the moment the response starts going out</span>
         async def send_with_request_id(message: Message) -&gt; None:
             if message["type"] == "http.response.start":
                 MutableHeaders(scope=message).append(REQUEST_ID_HEADER, request_id)
             await send(message)
 
+        <span class="c"># Run the real app; "finally" always clears the id afterwards, even if an error happened</span>
         try:
             await self.app(scope, receive, send_with_request_id)
         finally:
             request_id_var.reset(token)</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/filter/RequestIdFilter.java</span>
+<span class="c">// @Component = Spring creates this automatically; HIGHEST_PRECEDENCE = run before every other filter</span>
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestIdFilter extends OncePerRequestFilter {
 
+    <span class="c">// "static final" = constants shared by all requests; the pattern lists the allowed characters</span>
     public static final String HEADER = "X-Request-ID";
     public static final String MDC_KEY = "requestId";
     private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
@@ -370,11 +410,13 @@ public class RequestIdFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String incoming = request.getHeader(HEADER);
+        <span class="c">// "cond ? a : b" = if the id is present and valid use it, else generate a random one</span>
         String requestId = incoming != null &amp;&amp; VALID.matcher(incoming).matches()
                 ? incoming
                 : UUID.randomUUID().toString().replace("-", "");
         MDC.put(MDC_KEY, requestId);                     <span class="c">// appears in every ECS log line</span>
-        response.setHeader(HEADER, requestId);
+        response.setHeader(HEADER, requestId);           <span class="c">// set early: streams lock headers later</span>
+        <span class="c">// Hand the request on to the rest of the app</span>
         try {
             chain.doFilter(request, response);
         } finally {
@@ -399,13 +441,16 @@ public class RequestIdFilter extends OncePerRequestFilter {
         a long-lived HTTP response with media type <code>text/event-stream</code>, made of UTF-8 text events separated by a
         blank line. Each line is <code>field: value</code>; the fields used here are <code>event</code> (the event name,
         default <code>message</code>) and <code>data</code>.</p>
-      <pre><code>$ curl -N localhost:8000/chat/stream -H 'content-type: application/json' -d '{"message": "hello world"}'
+      <pre><code><span class="c note">// -N = "don't buffer": print each event the moment it arrives</span>
+$ curl -N localhost:8000/chat/stream -H 'content-type: application/json' -d '{"message": "hello world"}'
+<span class="c note">// Each event is a "data:" line holding a small JSON piece of the answer, then a blank line</span>
 data: {"delta": "Echo: "}
 
 data: {"delta": "hello "}
 
 data: {"delta": "world"}
 
+<span class="c note">// A named "done" event marks the end, so the client knows the stream was not cut off</span>
 event: done
 data: {}
 </code></pre>
@@ -417,42 +462,50 @@ data: {}
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/routes/chat.py</span>
+<span class="c"># Format one SSE event: an optional "event:" line, a "data:" line with JSON, then a blank line</span>
 def _sse(data: object, event: str | None = None) -&gt; str:
     prefix = f"event: {event}\n" if event else ""
     return f"{prefix}data: {json.dumps(data)}\n\n"
 
 
+<span class="c"># Register POST /chat/stream and tell the OpenAPI docs it answers with an event stream</span>
 @router.post("/stream", operation_id="chatStream", response_class=StreamingResponse,
              responses={200: {"content": {"text/event-stream": {}}}})
 async def chat_stream(body: ChatRequest, service: ChatServiceDep) -&gt; StreamingResponse:
+    <span class="c"># An async generator: each "yield" sends one piece to the client as soon as it is ready</span>
     async def events() -&gt; AsyncIterator[str]:
         try:
             async for chunk in service.stream(body.to_prompt()):
                 yield _sse({"delta": chunk})
-        except LlmError as exc:  # headers are already sent, so report the error in-band
+        except LlmError as exc:  <span class="c"># headers are already sent, so report the error in-band</span>
             yield _sse({"detail": str(exc)}, event="error")
             return
-        yield _sse({}, event="done")
+        yield _sse({}, event="done")             <span class="c"># tell the client "finished normally"</span>
 
+    <span class="c"># Keep the response open and push events as they come; "no-cache" stops proxies buffering it</span>
     return StreamingResponse(
         events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
     )</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/ChatController.java (abridged)</span>
+<span class="c">// Handle POST /stream; "produces" says the reply is text/event-stream (SSE)</span>
 @PostMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
 public SseEmitter stream(@Valid @RequestBody ChatRequest request) {
     SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT.toMillis());       <span class="c">// 5 minutes</span>
     streamingExecutor.execute(() -&gt; {                                     <span class="c">// a virtual thread</span>
+        <span class="c">// "try (...)" = try-with-resources: the stream is closed automatically at the end</span>
         try (Stream&lt;String&gt; chunks = chatService.stream(request.toPrompt())) {
             Iterator&lt;String&gt; iterator = chunks.iterator();
+            <span class="c">// Send each chunk as its own SSE event the moment the model produces it</span>
             while (iterator.hasNext()) {
                 emitter.send(SseEmitter.event().data(new StreamChunk(iterator.next()), MediaType.APPLICATION_JSON));
             }
+            <span class="c">// Finish with a "done" event, then close the response</span>
             emitter.send(SseEmitter.event().name("done").data(Map.of(), MediaType.APPLICATION_JSON));
             emitter.complete();
         } catch (LlmException e) {
-            // Headers are already sent, so report the error in-band.
+            <span class="c">// Headers are already sent, so report the error in-band.</span>
             sendError(emitter, e);
-        } catch (IOException | IllegalStateException e) {
+        } catch (IOException | IllegalStateException e) {   <span class="c">// the client went away</span>
             log.debug("client disconnected from stream", e);
             emitter.completeWithError(e);
         }
@@ -507,14 +560,15 @@ send(http.response.start / body)              response committed, filter adds no
         <li>Tomcat (behind the Java service) tolerated the header, which is why the bug only appeared cross-language.</li>
       </ol>
       <pre><code><span class="c">// java/src/test/.../bdd/support/ApiClient.java</span>
-/*
- * HTTP/1.1 on purpose: the JDK client defaults to HTTP/2 and, over plain http://, tries an
- * "Upgrade: h2c" handshake. Some servers (e.g. uvicorn) reject or mishandle that upgrade on
- * requests with a body, so black-box tests against other stacks would fail spuriously.
- */
+<span class="c">/*</span>
+<span class="c"> * HTTP/1.1 on purpose: the JDK client defaults to HTTP/2 and, over plain http://, tries an</span>
+<span class="c"> * "Upgrade: h2c" handshake. Some servers (e.g. uvicorn) reject or mishandle that upgrade on</span>
+<span class="c"> * requests with a body, so black-box tests against other stacks would fail spuriously.</span>
+<span class="c"> */</span>
+<span class="c">// The builder pattern: set options one by one, then .build() creates the client</span>
 private final HttpClient http = HttpClient.newBuilder()
-        .version(HttpClient.Version.HTTP_1_1)
-        .connectTimeout(Duration.ofSeconds(10))
+        .version(HttpClient.Version.HTTP_1_1)           <span class="c">// force plain HTTP/1.1, no upgrade attempt</span>
+        .connectTimeout(Duration.ofSeconds(10))         <span class="c">// give up if no connection within 10 s</span>
         .build();</code></pre>
       <div class="callout danger">
         <strong>Lesson</strong>
@@ -527,28 +581,36 @@ private final HttpClient http = HttpClient.newBuilder()
       <h2 id="try-it">Try every endpoint</h2>
       <p>Start the services with <code>docker compose up --build --wait</code> in <code>modules/00-bootcamp</code>.
         Python listens on port 8000, Java on 8080; every command below works against either.</p>
-      <pre><code>BASE=localhost:8000     # or localhost:8080
+      <pre><code><span class="c"># Save the address in a shell variable so every command below can reuse it as $BASE</span>
+BASE=localhost:8000     <span class="c"># or localhost:8080</span>
 
+<span class="c"># Is the service alive?</span>
 curl -s $BASE/health
-# {"status":"UP"}
+<span class="c"># {"status":"UP"}</span>
 
+<span class="c"># One chat call; we send our own tracking id and -i shows it echoed back in the headers</span>
 curl -s -i $BASE/chat -H 'content-type: application/json' -H 'X-Request-ID: demo-42' \
   -d '{"message": "What is RAG?"}'
-# X-Request-ID: demo-42   {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}
+<span class="c"># X-Request-ID: demo-42   {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}</span>
 
+<span class="c"># Stream the answer piece by piece (-N = print as it arrives)</span>
 curl -N $BASE/chat/stream -H 'content-type: application/json' -d '{"message": "stream me"}'
 
+<span class="c"># Several messages at once, at most 2 in parallel; "flaky:" and "fail:" make the fake LLM misbehave</span>
 curl -s $BASE/chat/batch -H 'content-type: application/json' \
   -d '{"messages": ["a", "flaky: b", "fail: c"], "max_concurrency": 2}'
 
+<span class="c"># How similar are two vectors? Cosine looks only at the angle between them</span>
 curl -s $BASE/vectors/similarity -H 'content-type: application/json' \
   -d '{"a": [1, 0], "b": [1, 1], "metric": "cosine"}'
-# {"metric":"cosine","value":0.7071...}   (1/&#8730;2)
+<span class="c"># {"metric":"cosine","value":0.7071...}   (1/&#8730;2)</span>
 
+<span class="c"># A 95% confidence interval for the average, by resampling the data 2000 times (seed = repeatable)</span>
 curl -s $BASE/statistics/bootstrap-ci -H 'content-type: application/json' \
   -d '{"values": [2.1, 2.5, 1.9, 3.2, 2.8], "confidence": 0.95, "resamples": 2000, "seed": 7}'
 
-curl -s $BASE/chat -H 'content-type: application/json' -d '{"message": ""}'   # 422 problem+json</code></pre>
+<span class="c"># An empty message breaks a rule, so we get an error back</span>
+curl -s $BASE/chat -H 'content-type: application/json' -d '{"message": ""}'   <span class="c"># 422 problem+json</span></code></pre>
 
       <section class="check">
         <h2 id="check">Check your understanding</h2>

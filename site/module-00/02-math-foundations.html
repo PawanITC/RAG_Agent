@@ -159,43 +159,58 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/vector_math.py</span>
+<span class="c"># "Vector" is a nickname for a NumPy array of 64-bit decimal numbers (a list of floats)</span>
 Vector = npt.NDArray[np.float64]
 
 
+<span class="c"># helper: turn the incoming list into a NumPy array and reject bad input early</span>
+<span class="c"># (by convention a leading "_" means "internal, not for use outside this file")</span>
 <span class="k">def</span> <span class="f">_as_vector</span>(values: Sequence[float], name: str) -&gt; Vector:
     vector = np.asarray(values, dtype=np.float64)
+    <span class="c"># must be a flat list (1 dimension) with at least one number in it</span>
     <span class="k">if</span> vector.ndim != 1 <span class="k">or</span> vector.size == 0:
         <span class="k">raise</span> DomainValidationError(f<span class="s">"vector '{name}' must be a non-empty list of numbers"</span>)
+    <span class="c"># NaN ("not a number") or infinity would silently poison every result, so refuse them</span>
     <span class="k">if not</span> np.all(np.isfinite(vector)):
         <span class="k">raise</span> DomainValidationError(f<span class="s">"vector '{name}' must contain only finite numbers"</span>)
     <span class="k">return</span> vector
 
 
+<span class="c"># public entry point: compare two vectors with the chosen metric and return one number</span>
 <span class="k">def</span> <span class="f">similarity</span>(a: Sequence[float], b: Sequence[float], metric: SimilarityMetric) -&gt; float:
     va, vb = _as_vector(a, <span class="s">"a"</span>), _as_vector(b, <span class="s">"b"</span>)
+    <span class="c"># you can only compare vectors of the same length</span>
     <span class="k">if</span> va.shape != vb.shape:
         <span class="k">raise</span> DomainValidationError(
             f<span class="s">"vectors must have the same dimension (got {va.size} and {vb.size})"</span>
         )
+    <span class="c"># "match" is Python's switch statement: run the branch for the requested metric</span>
     <span class="k">match</span> metric:
         <span class="k">case</span> SimilarityMetric.COSINE:
+            <span class="c"># cosine = dot product divided by both lengths; it measures the angle, ignoring size</span>
             norm_a, norm_b = np.linalg.norm(va), np.linalg.norm(vb)
             <span class="k">if</span> norm_a == 0.0 <span class="k">or</span> norm_b == 0.0:
                 <span class="k">raise</span> DomainValidationError(<span class="s">"cosine similarity is undefined for a zero vector"</span>)
             <span class="c"># Clip: floating-point rounding can push the value slightly outside [-1, 1].</span>
             <span class="k">return</span> float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))
         <span class="k">case</span> SimilarityMetric.DOT:
+            <span class="c"># dot product: multiply matching entries and add them up (bigger = more alike)</span>
             <span class="k">return</span> float(np.dot(va, vb))
         <span class="k">case</span> SimilarityMetric.EUCLIDEAN:
+            <span class="c"># Euclidean: straight-line distance between the two points (smaller = more alike)</span>
             <span class="k">return</span> float(np.linalg.norm(va - vb))</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java</span>
+<span class="c">// "public static" = anyone can call it without creating an object first; double[] = array of decimals</span>
 <span class="k">public static double</span> <span class="f">similarity</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b, SimilarityMetric metric) {
+    <span class="c">// reject empty arrays and NaN/infinite values before doing any maths</span>
     requireValid(a, <span class="s">"a"</span>);
     requireValid(b, <span class="s">"b"</span>);
+    <span class="c">// both vectors must have the same number of entries</span>
     <span class="k">if</span> (a.length != b.length) {
         <span class="k">throw new</span> DomainValidationException(
                 <span class="s">"vectors must have the same dimension (got %d and %d)"</span>.formatted(a.length, b.length));
     }
+    <span class="c">// a "switch expression": pick the formula for the metric and return its result</span>
     <span class="k">return switch</span> (metric) {
         <span class="k">case</span> COSINE -&gt; cosine(a, b);
         <span class="k">case</span> DOT -&gt; dot(a, b);
@@ -203,6 +218,7 @@ Vector = npt.NDArray[np.float64]
     };
 }
 
+<span class="c">// dot product: walk both arrays together, multiply each pair and keep a running total</span>
 <span class="k">static double</span> <span class="f">dot</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b) {
     <span class="k">double</span> sum = 0.0;
     <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; a.length; i++) {
@@ -211,9 +227,11 @@ Vector = npt.NDArray[np.float64]
     <span class="k">return</span> sum;
 }
 
+<span class="c">// cosine similarity: dot product divided by the two vector lengths (norms)</span>
 <span class="k">private static double</span> <span class="f">cosine</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b) {
     <span class="k">double</span> normA = norm(a);
     <span class="k">double</span> normB = norm(b);
+    <span class="c">// an all-zero vector has no direction, so the angle is meaningless</span>
     <span class="k">if</span> (normA == 0.0 || normB == 0.0) {
         <span class="k">throw new</span> DomainValidationException(<span class="s">"cosine similarity is undefined for a zero vector"</span>);
     }
@@ -223,9 +241,11 @@ Vector = npt.NDArray[np.float64]
 <span class="c">// ... euclidean(a, b) and requireValid(v, name) follow the same rules as Python</span></code></pre></div>
       </div>
       <p>Try it against either container:</p>
-      <pre><code>curl -s localhost:8000/vectors/similarity -H 'content-type: application/json' \
+      <pre><code><span class="c"># send two vectors as JSON (-H sets the content type, -d is the request body)</span>
+<span class="c"># [2,4,6] points the same way as [1,2,3], just twice as long, so cosine is exactly 1.0</span>
+curl -s localhost:8000/vectors/similarity -H 'content-type: application/json' \
      -d '{"a":[1,2,3],"b":[2,4,6],"metric":"cosine"}'
-# {"metric":"cosine","value":1.0}</code></pre>
+<span class="c"># {"metric":"cosine","value":1.0}</span></code></pre>
 
       <h2 id="matrices">Matrices: many dot products at once</h2>
       <p>Stack \(n\) document embeddings as the rows of a matrix \(D \in \mathbb{R}^{n\times d}\). For a query
@@ -382,23 +402,31 @@ Vector = npt.NDArray[np.float64]
 MAX_WORK = 5_000_000  <span class="c"># upper bound on resamples * n, to keep requests cheap</span>
 
 
+<span class="c"># estimate a range that the true average probably lies in, by re-sampling the data</span>
+<span class="c"># the "= 0.95" etc. are default values used when the caller leaves the argument out</span>
 <span class="k">def</span> <span class="f">bootstrap_confidence_interval</span>(
     values: Sequence[float],
     confidence: float = 0.95,
     resamples: int = 2000,
     seed: int | None = None,
 ) -&gt; ConfidenceInterval:
+    <span class="c"># convert the list to a NumPy array and check there is enough data to resample</span>
     data = np.asarray(values, dtype=np.float64)
     <span class="k">if</span> data.ndim != 1 <span class="k">or</span> data.size &lt; 2:
         <span class="k">raise</span> DomainValidationError(<span class="s">"at least two values are required"</span>)
     <span class="c"># ... finite values, 0 &lt; confidence &lt; 1, resamples &gt;= 100, resamples * n &lt;= MAX_WORK</span>
 
+    <span class="c"># a random-number generator; the same seed gives the same "random" draws every run</span>
     rng = np.random.default_rng(seed)
+    <span class="c"># pick random positions with replacement: one row of n picks per resample, all at once</span>
     indices = rng.integers(0, data.size, size=(resamples, data.size))   <span class="c"># step 1, vectorised</span>
+    <span class="c"># look up those values and average each row: one mean per resample</span>
     means = data[indices].mean(axis=1)                                   <span class="c"># step 2</span>
 
+    <span class="c"># 95% confidence leaves 5% outside: cut 2.5% off each end of the sorted means</span>
     alpha = 1.0 - confidence
     lower, upper = np.percentile(means, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])  <span class="c"># step 3</span>
+    <span class="c"># package the answer: the plain average plus the lower and upper ends of the range</span>
     <span class="k">return</span> ConfidenceInterval(
         mean=float(data.mean()),
         lower=float(lower),
@@ -407,35 +435,44 @@ MAX_WORK = 5_000_000  <span class="c"># upper bound on resamples * n, to keep re
         resamples=resamples,
     )</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/src/main/java/com/ragcourse/bootcamp/domain/service/BootstrapStatistics.java (validation abridged)</span>
+<span class="c">// Java version of the same bootstrap; "Long seed" (capital L) can be null, meaning "no seed"</span>
 <span class="k">public static</span> ConfidenceInterval <span class="f">confidenceInterval</span>(<span class="k">double</span>[] values, <span class="k">double</span> confidence, <span class="k">int</span> resamples, Long seed) {
+    <span class="c">// need at least two numbers, otherwise there is nothing to resample</span>
     <span class="k">if</span> (values == <span class="k">null</span> || values.length &lt; 2) {
         <span class="k">throw new</span> DomainValidationException(<span class="s">"at least two values are required"</span>);
     }
     <span class="c">// ... finite values, 0 &lt; confidence &lt; 1, resamples &gt;= 100, resamples * n &lt;= MAX_WORK</span>
 
+    <span class="c">// condition ? a : b picks a fixed-seed generator when a seed was given, else a fresh one</span>
     RandomGenerator random = seed == <span class="k">null</span> ? <span class="k">new</span> SplittableRandom() : <span class="k">new</span> SplittableRandom(seed);
     <span class="k">int</span> n = values.length;
+    <span class="c">// one slot per resample to store its average</span>
     <span class="k">double</span>[] means = <span class="k">new double</span>[resamples];
     <span class="k">for</span> (<span class="k">int</span> r = 0; r &lt; resamples; r++) {          <span class="c">// steps 1 and 2, explicit loops</span>
         <span class="k">double</span> sum = 0.0;
         <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; n; i++) {
+            <span class="c">// grab a random value (positions can repeat) and add it to the total</span>
             sum += values[random.nextInt(n)];
         }
         means[r] = sum / n;
     }
+    <span class="c">// sort the means from smallest to largest so we can read off percentiles</span>
     Arrays.sort(means);
 
     <span class="k">double</span> alpha = 1.0 - confidence;                   <span class="c">// step 3</span>
     <span class="k">double</span> lower = percentile(means, 100.0 * alpha / 2.0);
     <span class="k">double</span> upper = percentile(means, 100.0 * (1.0 - alpha / 2.0));
+    <span class="c">// stream().average() computes the plain mean; orElseThrow() fails loudly if the array were empty</span>
     <span class="k">return new</span> ConfidenceInterval(Arrays.stream(values).average().orElseThrow(), lower, upper, confidence, resamples);
 }
 
 <span class="c">/** Linear interpolation between closest ranks - the same default as NumPy's {@code percentile}. */</span>
 <span class="k">static double</span> <span class="f">percentile</span>(<span class="k">double</span>[] sorted, <span class="k">double</span> percent) {
+    <span class="c">// where the percentile falls in the sorted array, e.g. rank 2.4 = 40% of the way from item 2 to 3</span>
     <span class="k">double</span> rank = percent / 100.0 * (sorted.length - 1);
     <span class="k">int</span> lo = (<span class="k">int</span>) Math.floor(rank);
     <span class="k">int</span> hi = (<span class="k">int</span>) Math.ceil(rank);
+    <span class="c">// blend the two neighbouring values in proportion to how far between them we are</span>
     <span class="k">double</span> fraction = rank - lo;
     <span class="k">return</span> sorted[lo] + fraction * (sorted[hi] - sorted[lo]);
 }</code></pre></div>
@@ -459,9 +496,11 @@ MAX_WORK = 5_000_000  <span class="c"># upper bound on resamples * n, to keep re
           determinism for a fixed seed within that track. Distinguishing "implementation detail" from "contract" is
           a core skill in this course.</p>
       </div>
-      <pre><code>curl -s localhost:8080/statistics/bootstrap-ci -H 'content-type: application/json' \
+      <pre><code><span class="c"># ask the Java service for a 95% interval around the mean of 8 scores</span>
+<span class="c"># a fixed "seed" makes the random resampling repeatable</span>
+curl -s localhost:8080/statistics/bootstrap-ci -H 'content-type: application/json' \
      -d '{"values":[0.62,0.71,0.58,0.66,0.74,0.69,0.61,0.70],"confidence":0.95,"seed":7}'
-# {"mean":0.66375,"lower":...,"upper":...,"confidence":0.95,"resamples":2000}</code></pre>
+<span class="c"># {"mean":0.66375,"lower":...,"upper":...,"confidence":0.95,"resamples":2000}</span></code></pre>
 
       <h3 id="paired-tests">Comparing two systems: paired tests</h3>
       <p>Suppose systems A and B are evaluated on the <em>same</em> \(n\) queries, producing scores \(a_i\) and

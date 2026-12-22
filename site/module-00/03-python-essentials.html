@@ -108,10 +108,15 @@
       <p>Python is dynamically typed at run time, but annotations let a static checker prove the absence of a whole
         class of bugs before the code runs. The project configures mypy in strict mode:</p>
       <pre><code><span class="c"># pyproject.toml</span>
+<span class="c"># settings for mypy, the tool that checks type hints before the code ever runs</span>
 [tool.mypy]
+<span class="c"># check the code as Python 3.12 would understand it</span>
 python_version = <span class="s">"3.12"</span>
+<span class="c"># "strict" switches on every check, e.g. every function must declare its types</span>
 strict = true
+<span class="c"># only check our own source folder</span>
 files = [<span class="s">"src"</span>]
+<span class="c"># teach mypy how Pydantic models build their fields</span>
 plugins = [<span class="s">"pydantic.mypy"</span>]</code></pre>
       <p><code>strict = true</code> turns on, among others, <code>disallow_untyped_defs</code> (every function must
         be annotated), <code>disallow_any_generics</code> (no bare <code>list</code> - say <code>list[float]</code>),
@@ -136,13 +141,18 @@ plugins = [<span class="s">"pydantic.mypy"</span>]</code></pre>
       <p>Python 3.12 introduced inline type-parameter syntax. The retry helper works for any operation result type
         <code>T</code> and returns that same type, together with the number of attempts used:</p>
       <pre><code><span class="c"># src/bootcamp/domain/retry.py</span>
+<span class="c"># a type alias: "Sleep" is any async function that takes seconds (a float) and returns nothing</span>
 Sleep = Callable[[float], Awaitable[None]]
 
 
+<span class="c"># "async def" = this function can pause while waiting, so the server can serve others meanwhile</span>
+<span class="c"># [T] = a type placeholder: whatever type operation() returns is what we return</span>
 <span class="k">async def</span> <span class="f">retry_async</span>[T](
     operation: Callable[[], Awaitable[T]],
     policy: RetryPolicy,
+    <span class="c"># the bare "*" means everything after it must be passed by name, e.g. sleep=...</span>
     *,
+    <span class="c"># sleep and rng can be swapped in tests for fast, predictable fakes</span>
     sleep: Sleep = asyncio.sleep,
     rng: random.Random | None = None,
 ) -&gt; tuple[T, int]:
@@ -151,14 +161,20 @@ Sleep = Callable[[float], Awaitable[None]]
     Returns ``(result, attempts_used)``. Raises ``RetryExhaustedError`` when every
     attempt failed. Non-transient errors are not retried.
     """</span>
+    <span class="c"># use the caller's random generator if given, otherwise create a fresh one</span>
     rng = rng <span class="k">or</span> random.Random()
     attempt = 1
+    <span class="c"># keep trying until we succeed or run out of attempts</span>
     <span class="k">while</span> True:
         <span class="k">try</span>:
+            <span class="c"># success: hand back the result together with how many attempts it took</span>
             <span class="k">return await</span> operation(), attempt
+        <span class="c"># a temporary failure (timeout, rate limit): maybe try again</span>
         <span class="k">except</span> TransientLlmError <span class="k">as</span> exc:
+            <span class="c"># out of attempts: give up, keeping the original error attached ("from exc")</span>
             <span class="k">if</span> attempt &gt;= policy.max_attempts:
                 <span class="k">raise</span> RetryExhaustedError(attempt, exc) <span class="k">from</span> exc
+            <span class="c"># wait a random, growing amount of time before the next try ("exponential backoff with jitter")</span>
             <span class="k">await</span> sleep(policy.backoff(attempt, rng))
             attempt += 1</code></pre>
       <p>Before 3.12 you would have written <code>T = TypeVar("T")</code> at module level. Note two design choices
@@ -169,17 +185,23 @@ Sleep = Callable[[float], Awaitable[None]]
 
       <h2 id="dataclasses">Value objects: frozen, slotted dataclasses</h2>
       <pre><code><span class="c"># src/bootcamp/domain/models.py</span>
+<span class="c"># @dataclass writes __init__, equality and printing for us; frozen=True = fields cannot change</span>
+<span class="c"># after creation, slots=True = smaller, faster objects</span>
 <span class="k">@dataclass</span>(frozen=True, slots=True)
 <span class="k">class</span> <span class="f">ChatPrompt</span>:
+    <span class="c"># "str | None = None" = optional text that defaults to nothing</span>
     message: str
     system: str | None = None
 
 
+<span class="c"># the outcome of one item in a batch request</span>
 <span class="k">@dataclass</span>(frozen=True, slots=True)
 <span class="k">class</span> <span class="f">BatchItemResult</span>:
     index: int
+    <span class="c"># whether this item succeeded or failed</span>
     status: BatchStatus
     reply: str | None
+    <span class="c"># how many tries it took, and the error message if it failed</span>
     attempts: int
     error: str | None</code></pre>
       <ul>
@@ -193,28 +215,37 @@ Sleep = Callable[[float], Awaitable[None]]
           while keeping value semantics: two prompts with the same fields are equal.</li>
       </ul>
       <p>Validation that belongs to a value lives in <code>__post_init__</code>, as in <code>RetryPolicy</code>:</p>
-      <pre><code><span class="k">@dataclass</span>(frozen=True, slots=True)
+      <pre><code><span class="c"># immutable settings for how often and how slowly to retry</span>
+<span class="k">@dataclass</span>(frozen=True, slots=True)
 <span class="k">class</span> <span class="f">RetryPolicy</span>:
+    <span class="c"># default values used when the caller does not provide them</span>
     max_attempts: int = 3
     base_delay_seconds: float = 0.05
     max_delay_seconds: float = 2.0
 
+    <span class="c"># __post_init__ runs right after the generated __init__: a place to validate the fields</span>
     <span class="k">def</span> <span class="f">__post_init__</span>(self) -&gt; None:
         <span class="k">if</span> self.max_attempts &lt; 1:
             <span class="k">raise</span> ValueError(<span class="s">"max_attempts must be at least 1"</span>)</code></pre>
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
-        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="k">@dataclass</span>(frozen=True, slots=True)
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># immutable value object: once created, its fields cannot be changed</span>
+<span class="k">@dataclass</span>(frozen=True, slots=True)
 <span class="k">class</span> <span class="f">ChatPrompt</span>:
     message: str
+    <span class="c"># optional system prompt; None means "not given"</span>
     system: str | None = None</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// domain/model/ChatPrompt.java - the Java track uses a record</span>
+<span class="c">// a record is Java's built-in immutable data class: constructor, getters, equals and toString</span>
 <span class="k">public record</span> <span class="f">ChatPrompt</span>(String message, String system) {
 
+    <span class="c">// "compact constructor": runs extra checks before the fields are stored</span>
     <span class="k">public</span> ChatPrompt {
+        <span class="c">// fail fast with a clear error if message is null (missing)</span>
         Objects.requireNonNull(message, <span class="s">"message"</span>);
     }
 
+    <span class="c">// convenience factory: ChatPrompt.of("hi") builds a prompt with no system text</span>
     <span class="k">public static</span> ChatPrompt of(String message) {
         <span class="k">return new</span> ChatPrompt(message, <span class="k">null</span>);
     }
@@ -222,7 +253,9 @@ Sleep = Callable[[float], Awaitable[None]]
       </div>
 
       <h2 id="enums">Enumerations with <code>StrEnum</code></h2>
-      <pre><code><span class="k">class</span> <span class="f">SimilarityMetric</span>(StrEnum):
+      <pre><code><span class="c"># StrEnum = a fixed set of named choices that also behave like plain strings</span>
+<span class="c"># e.g. SimilarityMetric.COSINE == "cosine" is True, which makes JSON conversion easy</span>
+<span class="k">class</span> <span class="f">SimilarityMetric</span>(StrEnum):
     COSINE = <span class="s">"cosine"</span>
     DOT = <span class="s">"dot"</span>
     EUCLIDEAN = <span class="s">"euclidean"</span></code></pre>
@@ -235,23 +268,29 @@ Sleep = Callable[[float], Awaitable[None]]
       <p>The domain needs "something that can complete a chat prompt". It declares that need as a
         <strong>Protocol</strong>:</p>
       <pre><code><span class="c"># src/bootcamp/domain/ports.py</span>
+<span class="c"># Protocol = an interface checked by shape: any class with these members counts as an LlmClient</span>
 <span class="k">class</span> <span class="f">LlmClient</span>(Protocol):
     <span class="s">"""A chat-completion capable language model."""</span>
 
+    <span class="c"># @property = read it like a field (client.provider) even though it is a method</span>
     <span class="k">@property</span>
     <span class="k">def</span> <span class="f">provider</span>(self) -&gt; str: ...
 
     <span class="k">@property</span>
     <span class="k">def</span> <span class="f">model</span>(self) -&gt; str: ...
 
+    <span class="c"># "..." means "no body here": a Protocol only describes what must exist</span>
+    <span class="c"># get the whole answer at once; async because it waits on the network</span>
     <span class="k">async def</span> <span class="f">complete</span>(self, prompt: ChatPrompt) -&gt; str:
         <span class="s">"""Return the full reply. Raises ``TransientLlmError`` or ``LlmError``."""</span>
         ...
 
+    <span class="c"># get the answer piece by piece (for streaming to the browser)</span>
     <span class="k">def</span> <span class="f">stream</span>(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
         <span class="s">"""Yield the reply in chunks as the model produces them."""</span>
         ...
 
+    <span class="c"># clean up open connections when the app shuts down</span>
     <span class="k">async def</span> <span class="f">aclose</span>(self) -&gt; None:
         <span class="s">"""Release network resources."""</span>
         ...</code></pre>
@@ -272,14 +311,20 @@ Sleep = Callable[[float], Awaitable[None]]
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># structural: FakeLlmClient does not inherit from LlmClient</span>
+<span class="c"># no "(LlmClient)" base class needed: having the right members is enough</span>
 <span class="k">class</span> <span class="f">FakeLlmClient</span>:
+    <span class="c"># plain class attributes satisfy the read-only provider/model properties</span>
     provider = <span class="s">"fake"</span>
     model = <span class="s">"fake-echo"</span>
+    <span class="c"># "..." stands for the rest of the methods (complete, stream, aclose), omitted here</span>
     ...</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// nominal: Java adapters declare "implements LlmClient"</span>
+<span class="c">// an interface lists the methods an adapter must provide, with no code of its own</span>
 <span class="k">public interface</span> <span class="f">LlmClient</span> {
+    <span class="c">// which vendor and which model this client talks to</span>
     String provider();
     String model();
+    <span class="c">// blocking call: returns the whole reply as one String</span>
     String complete(ChatPrompt prompt);
     <span class="c">/** Returns the reply in chunks as the model produces them. Callers must close the stream. */</span>
     Stream&lt;String&gt; stream(ChatPrompt prompt);
@@ -288,10 +333,13 @@ Sleep = Callable[[float], Awaitable[None]]
 
       <h2 id="pattern-matching">Structural pattern matching</h2>
       <p>The <code>match</code> statement (PEP 634) dispatches on the metric in <code>vector_math.py</code>:</p>
-      <pre><code><span class="k">match</span> metric:
+      <pre><code><span class="c"># structural pattern matching: compare "metric" against each case in order</span>
+<span class="k">match</span> metric:
     <span class="k">case</span> SimilarityMetric.COSINE:
+        <span class="c"># "..." marks lines left out here (the zero-length check)</span>
         ...
         <span class="k">return</span> float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))
+    <span class="c"># each case returns, so no "break" is needed and nothing falls through</span>
     <span class="k">case</span> SimilarityMetric.DOT:
         <span class="k">return</span> float(np.dot(va, vb))
     <span class="k">case</span> SimilarityMetric.EUCLIDEAN:
@@ -307,30 +355,38 @@ Sleep = Callable[[float], Awaitable[None]]
       <p>The domain trusts its inputs; the API layer must not. Request schemas encode the OpenAPI contract's
         constraints with <code>Annotated</code> metadata:</p>
       <pre><code><span class="c"># src/bootcamp/api/schemas.py</span>
+<span class="c"># reusable check: refuse text that is only spaces</span>
 <span class="k">def</span> <span class="f">_not_blank</span>(value: str) -&gt; str:
     <span class="k">if not</span> value.strip():
         <span class="k">raise</span> ValueError(<span class="s">"must not be blank"</span>)
     <span class="k">return</span> value
 
 
+<span class="c"># Annotated attaches rules to a type: 1 to 8000 characters, then run _not_blank on it</span>
 MessageText = Annotated[
     str, StringConstraints(min_length=1, max_length=8000), AfterValidator(_not_blank)
 ]
 
 
+<span class="c"># BaseModel = Pydantic class that turns incoming JSON into a checked Python object</span>
+<span class="c"># (bad input automatically becomes an HTTP 422 error)</span>
 <span class="k">class</span> <span class="f">ChatRequest</span>(BaseModel):
     message: MessageText
+    <span class="c"># optional system prompt, at most 4000 characters</span>
     system: Annotated[str, StringConstraints(max_length=4000)] | None = None
 
+    <span class="c"># convert the HTTP-layer object into the domain object the business logic uses</span>
     <span class="k">def</span> <span class="f">to_prompt</span>(self) -&gt; ChatPrompt:
         <span class="k">return</span> ChatPrompt(message=self.message, system=self.system)
 
 
 <span class="k">class</span> <span class="f">BatchChatRequest</span>(BaseModel):
+    <span class="c"># 1 to 100 messages; ge/le = "greater or equal" / "less or equal"</span>
     messages: Annotated[list[MessageText], Field(min_length=1, max_length=100)]
     max_concurrency: Annotated[int, Field(ge=1, le=64)] | None = None
 
 
+<span class="c"># gt/lt = strictly greater / less than; "= 0.95" is the default if the field is missing</span>
 <span class="k">class</span> <span class="f">BootstrapRequest</span>(BaseModel):
     values: Annotated[list[float], Field(min_length=2, max_length=10_000)]
     confidence: Annotated[float, Field(gt=0, lt=1)] = 0.95
@@ -354,24 +410,30 @@ MessageText = Annotated[
 
       <h2 id="settings">Typed configuration with pydantic-settings</h2>
       <pre><code><span class="c"># src/bootcamp/core/config.py</span>
+<span class="c"># BaseSettings = Pydantic model that fills its fields from environment variables</span>
 <span class="k">class</span> <span class="f">Settings</span>(BaseSettings):
+    <span class="c"># read BOOTCAMP_* variables (e.g. BOOTCAMP_LOG_LEVEL), also from a .env file; ignore unknown ones</span>
     model_config = SettingsConfigDict(env_prefix=<span class="s">"BOOTCAMP_"</span>, env_file=<span class="s">".env"</span>, extra=<span class="s">"ignore"</span>)
 
     app_name: str = <span class="s">"bootcamp-python"</span>
     log_level: str = <span class="s">"INFO"</span>
 
+    <span class="c"># Literal = only these exact values are allowed; the fake LLM is the safe default</span>
     llm_provider: Literal[<span class="s">"fake"</span>, <span class="s">"openai"</span>] = <span class="s">"fake"</span>
     llm_base_url: str = <span class="s">"http://localhost:11434/v1"</span>
+    <span class="c"># SecretStr hides the key when printed or logged (shows ********)</span>
     llm_api_key: SecretStr = SecretStr(<span class="s">"not-set"</span>)
     llm_model: str = <span class="s">"llama3.2"</span>
     llm_timeout_seconds: float = Field(default=60.0, gt=0)
 
+    <span class="c"># Field(ge=..., le=...) = refuse to start if a value is outside the allowed range</span>
     batch_max_concurrency: int = Field(default=4, ge=1, le=64)
     retry_max_attempts: int = Field(default=3, ge=1, le=10)
     retry_base_delay_seconds: float = Field(default=0.05, ge=0)
     retry_max_delay_seconds: float = Field(default=2.0, ge=0)
 
 
+<span class="c"># @lru_cache remembers the result, so the environment is read only once</span>
 <span class="k">@lru_cache</span>
 <span class="k">def</span> <span class="f">get_settings</span>() -&gt; Settings:
     <span class="s">"""Settings are read once per process and then cached."""</span>
@@ -395,11 +457,16 @@ MessageText = Annotated[
         consumed with <code>async for</code>, which may <code>await</code> between values. This is precisely the
         shape of token streaming. The fake client simulates it:</p>
       <pre><code><span class="c"># src/bootcamp/infrastructure/llm/fake.py</span>
+<span class="c"># an "async generator": produces values one at a time with "yield", pausing in between</span>
 <span class="k">async def</span> <span class="f">stream</span>(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+    <span class="c"># let tests trigger fake outages with messages starting "fail:" or "flaky:"</span>
     self._simulate_failures(prompt.message)
     words = self._reply(prompt).split(<span class="s">" "</span>)
+    <span class="c"># enumerate gives each word with its position (0, 1, 2, ...)</span>
     <span class="k">for</span> i, word <span class="k">in</span> enumerate(words):
+        <span class="c"># sleep(0) = briefly hand control back to the server, like real network I/O would</span>
         <span class="k">await</span> asyncio.sleep(0)
+        <span class="c"># send out one word, adding a space after every word except the last</span>
         <span class="k">yield</span> word <span class="k">if</span> i == len(words) - 1 <span class="k">else</span> word + <span class="s">" "</span></code></pre>
       <p><code>await asyncio.sleep(0)</code> yields control to the event loop between chunks, as real network I/O
         would, so tests exercise genuine interleaving. Concatenating all chunks reproduces the full reply exactly
@@ -420,26 +487,35 @@ MessageText = Annotated[
         builds one from an async generator - code before <code>yield</code> is set-up, the <code>finally</code>
         after it is tear-down. FastAPI uses exactly this for the application lifespan:</p>
       <pre><code><span class="c"># src/bootcamp/main.py</span>
+<span class="c"># "app factory": builds a fresh app each call; tests can pass in their own settings or fake LLM</span>
 <span class="k">def</span> <span class="f">create_app</span>(settings: Settings | None = None, llm: LlmClient | None = None) -&gt; FastAPI:
     settings = settings <span class="k">or</span> get_settings()
+    <span class="c"># set up logging once, at the configured level</span>
     configure_logging(settings.log_level)
 
+    <span class="c"># lifespan: code before "yield" runs at startup, code after it runs at shutdown</span>
     <span class="k">@asynccontextmanager</span>
     <span class="k">async def</span> <span class="f">lifespan</span>(app: FastAPI) -&gt; AsyncIterator[None]:
+        <span class="c"># composition root: build the real objects (LLM client, services) and store them on the app</span>
         container = build_container(settings, llm)
         app.state.container = container
         <span class="k">try</span>:
             <span class="k">yield</span>
+        <span class="c"># "finally" always runs, even if startup or shutdown fails: close network connections</span>
         <span class="k">finally</span>:
             <span class="k">await</span> container.llm.aclose()
 
+    <span class="c"># create the web app; the title and version appear in the generated API docs</span>
     app = FastAPI(
         title=<span class="s">"RAG Course - Module 0 Bootcamp (Python track)"</span>,
         version=__version__,
         lifespan=lifespan,
     )
+    <span class="c"># add a request id to every request (useful for tracing logs)</span>
     app.add_middleware(RequestIdMiddleware)
+    <span class="c"># turn domain errors into proper HTTP error responses</span>
     register_exception_handlers(app)
+    <span class="c"># plug in each group of endpoints (routers)</span>
     <span class="k">for</span> module <span class="k">in</span> (health, chat, vectors, statistics):
         app.include_router(module.router)
     <span class="k">return</span> app</code></pre>
@@ -451,22 +527,27 @@ MessageText = Annotated[
 
       <h2 id="exceptions">Exceptions as part of the domain language</h2>
       <pre><code><span class="c"># src/bootcamp/domain/errors.py</span>
+<span class="c"># one family tree of errors: catching DomainError catches all of them</span>
 <span class="k">class</span> <span class="f">DomainError</span>(Exception):
     <span class="s">"""Base class for all errors raised by the domain layer."""</span>
 
+<span class="c"># each subclass is a different kind of failure, mapped to its own HTTP status</span>
 <span class="k">class</span> <span class="f">DomainValidationError</span>(DomainError):
     <span class="s">"""The input is well-formed but violates a business rule (HTTP 422)."""</span>
 
 <span class="k">class</span> <span class="f">LlmError</span>(DomainError):
     <span class="s">"""The LLM provider failed and retrying will not help (HTTP 502)."""</span>
 
+<span class="c"># a subclass of LlmError: the retry loop only retries this kind</span>
 <span class="k">class</span> <span class="f">TransientLlmError</span>(LlmError):
     <span class="s">"""The LLM provider failed temporarily (timeout, rate limit, 5xx); retrying may help."""</span>
 
 <span class="k">class</span> <span class="f">RetryExhaustedError</span>(LlmError):
     <span class="s">"""A transient failure persisted after every allowed attempt (HTTP 503)."""</span>
 
+    <span class="c"># remember how many attempts were made, so the API can report it</span>
     <span class="k">def</span> <span class="f">__init__</span>(self, attempts: int, cause: Exception) -&gt; None:
+        <span class="c"># super().__init__ = call the parent Exception constructor with the message text</span>
         super().__init__(f<span class="s">"gave up after {attempts} attempts: {cause}"</span>)
         self.attempts = attempts</code></pre>
       <p>The hierarchy encodes <em>what the caller should do</em>: retry (<code>TransientLlmError</code>), give up
@@ -488,9 +569,11 @@ MessageText = Annotated[
 
       <h2 id="packaging">Packaging and tooling with uv</h2>
       <pre><code><span class="c"># pyproject.toml (abridged)</span>
+<span class="c"># basic package information and the libraries the app needs to run</span>
 [project]
 name = <span class="s">"rag-course-bootcamp"</span>
 requires-python = <span class="s">"&gt;=3.12"</span>
+<span class="c"># ">=0.168,<1" = any version from 0.168 up to (not including) 1.0; uv.lock pins the exact one</span>
 dependencies = [
     <span class="s">"fastapi&gt;=0.168,&lt;1"</span>,
     <span class="s">"uvicorn[standard]&gt;=0.58,&lt;1"</span>,
@@ -500,14 +583,18 @@ dependencies = [
     <span class="s">"numpy&gt;=2.2,&lt;3"</span>,
 ]
 
+<span class="c"># tools needed only for development and testing, not inside the production image</span>
 [dependency-groups]
 dev = [<span class="s">"pytest&gt;=9.2,&lt;10"</span>, <span class="s">"pytest-bdd&gt;=9.0,&lt;10"</span>, <span class="s">"pytest-cov&gt;=7.1,&lt;8"</span>,
        <span class="s">"pyyaml&gt;=6.0,&lt;7"</span>, <span class="s">"ruff&gt;=0.17,&lt;0.18"</span>, <span class="s">"mypy&gt;=2.5,&lt;3"</span>]
 
+<span class="c"># pytest options: -ra = summarise skipped/failed tests; --strict-* = typos in config are errors</span>
 [tool.pytest.ini_options]
 addopts = [<span class="s">"-ra"</span>, <span class="s">"--strict-markers"</span>, <span class="s">"--strict-config"</span>]
+<span class="c"># treat every warning as a test failure, so problems are not ignored</span>
 filterwarnings = [<span class="s">"error"</span>]
 
+<span class="c"># which families of lint rules ruff enforces (style, bugs, imports, naming, async misuse ...)</span>
 [tool.ruff.lint]
 select = [<span class="s">"E"</span>, <span class="s">"W"</span>, <span class="s">"F"</span>, <span class="s">"I"</span>, <span class="s">"N"</span>, <span class="s">"B"</span>, <span class="s">"UP"</span>, <span class="s">"SIM"</span>, <span class="s">"RUF"</span>, <span class="s">"PT"</span>, <span class="s">"ASYNC"</span>, <span class="s">"C4"</span>, <span class="s">"RET"</span>, <span class="s">"TID"</span>]</code></pre>
       <div class="table-wrap">
@@ -542,11 +629,14 @@ select = [<span class="s">"E"</span>, <span class="s">"W"</span>, <span class="s
       </div>
 
       <h3 id="commands">Daily commands</h3>
-      <pre><code>cd modules/00-bootcamp/python
+      <pre><code><span class="c"># go to the Python service folder</span>
+cd modules/00-bootcamp/python
 uv sync                                   <span class="c"># create .venv from uv.lock (incl. dev group)</span>
+<span class="c"># lint, then check formatting (&amp;&amp; = run the second only if the first passed)</span>
 uv run ruff check . &amp;&amp; uv run ruff format --check .
 uv run mypy                               <span class="c"># strict, over src/</span>
 uv run pytest                             <span class="c"># unit + API + contract + BDD, with coverage gate</span>
+<span class="c"># start the dev server on port 8000, restarting on every file save</span>
 uv run uvicorn bootcamp.main:create_app --factory --reload --port 8000</code></pre>
 
       <section class="summary">

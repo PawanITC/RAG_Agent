@@ -125,6 +125,7 @@ pre { position: relative; margin: 1em 0; padding: 16px 18px; overflow-x: auto; b
   color: var(--fg-code); border-radius: var(--radius); font-size: 0.86rem; line-height: 1.55; }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; color: inherit; }
 pre .c { color: #8b949e; }            /* comment */
+pre .note { color: #8b949e; font-style: italic; }   /* annotation, stripped on copy */
 pre .k { color: #ff7b72; }            /* keyword */
 pre .s { color: #a5d6ff; }            /* string */
 pre .f { color: #d2a8ff; }            /* function / annotation */

@@ -138,11 +138,15 @@
 
       <div class="callout tip">
         <strong>Quick start (both services in Docker)</strong>
-        <pre><code>git clone https://github.com/PawanITC/RAG_Agent.git
+        <pre><code><span class="c"># download a copy of the course code to your computer</span>
+git clone https://github.com/PawanITC/RAG_Agent.git
+<span class="c"># move into the folder for this module</span>
 cd RAG_Agent/modules/00-bootcamp
+<span class="c"># build both container images, start them, and wait until their health checks pass</span>
 docker compose up --build --wait
-curl -s localhost:8000/health   # Python  -> {"status":"UP"}
-curl -s localhost:8080/health   # Java    -> {"status":"UP", ...}</code></pre>
+<span class="c"># ask each service "are you alive?" (-s = silent, hide the progress bar)</span>
+curl -s localhost:8000/health   <span class="c"># Python  -&gt; {"status":"UP"}</span>
+curl -s localhost:8080/health   <span class="c"># Java    -&gt; {"status":"UP", ...}</span></code></pre>
       </div>
 
       <nav class="pager" aria-label="Chapter navigation">

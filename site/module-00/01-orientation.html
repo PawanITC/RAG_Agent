@@ -301,22 +301,29 @@
       <div class="code-tabs">
         <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
         <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># from the repository root</span>
+<span class="c"># step into the Python version of the service</span>
 cd modules/00-bootcamp/python
+<span class="c"># "uv" is the Python package manager; "sync" installs the exact library versions listed in uv.lock</span>
 uv sync                         <span class="c"># create .venv from uv.lock (runtime + dev groups)</span>
-uv run ruff check .             <span class="c"># lint</span>
-uv run ruff format --check .    <span class="c"># formatting</span>
-uv run mypy                     <span class="c"># strict type check of src/</span>
+uv run ruff check .             <span class="c"># lint: look for likely bugs and bad style</span>
+uv run ruff format --check .    <span class="c"># formatting: fail if any file is not laid out the standard way</span>
+uv run mypy                     <span class="c"># strict type check of src/ (catches wrong types before running)</span>
 uv run pytest --cov             <span class="c"># unit, API, contract and BDD tests + coverage gate (85%)</span>
 
-<span class="c"># run the service locally with auto-reload</span>
+<span class="c"># run the service locally with auto-reload (restarts itself whenever you save a file)</span>
+<span class="c"># --factory = call create_app() to build the app object instead of importing a ready-made one</span>
 uv run uvicorn bootcamp.main:create_app --factory --reload
+<span class="c"># in a second terminal: ask the running service whether it is healthy</span>
 curl -s localhost:8000/health</code></pre></div>
         <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># from the repository root</span>
+<span class="c"># step into the Java version of the service</span>
 cd modules/00-bootcamp/java
+<span class="c"># Maven ("mvn") is Java's build tool; "verify" runs the whole build-and-test pipeline</span>
 mvn verify                      <span class="c"># compile + unit, API, contract and Cucumber tests</span>
 
-<span class="c"># run the service locally</span>
+<span class="c"># run the service locally (Spring Boot starts an embedded web server on port 8080)</span>
 mvn spring-boot:run
+<span class="c"># in a second terminal: ask the running service whether it is healthy</span>
 curl -s localhost:8080/health
 
 <span class="c"># the Cucumber HTML report</span>
@@ -325,17 +332,23 @@ curl -s localhost:8080/health
 
       <p>Then run both services in containers and execute every acceptance suite against every container -
         exactly what CI does:</p>
-      <pre><code>cd modules/00-bootcamp
-docker compose up --build --wait          # builds both images, waits for health checks
+      <pre><code><span class="c"># go to the module folder that holds compose.yaml</span>
+cd modules/00-bootcamp
+docker compose up --build --wait          <span class="c"># builds both images, waits for health checks</span>
 
-# Python suite against both containers
+<span class="c"># Python suite against both containers</span>
+<span class="c"># ( ... ) runs in a sub-shell, so the "cd" does not leak out; BOOTCAMP_BASE_URL tells the</span>
+<span class="c"># tests which running server to call (8000 = Python container, 8080 = Java container)</span>
 (cd python &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd)
 (cd python &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd)
 
-# Java suite against both containers
+<span class="c"># Java suite against both containers</span>
+<span class="c"># -Dtest picks only the Cucumber runner class; failIfNoSpecifiedTests=false stops Maven</span>
+<span class="c"># complaining about modules that do not contain that class</span>
 (cd java &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8080 mvn test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false)
 (cd java &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8000 mvn test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false)
 
+<span class="c"># stop and remove the containers when you are done</span>
 docker compose down</code></pre>
       <div class="callout warning">
         <strong>Windows users</strong>
