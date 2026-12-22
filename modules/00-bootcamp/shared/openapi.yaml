@@ -1,0 +1,243 @@
+openapi: 3.1.0
+info:
+  title: RAG Course - Module 0 Bootcamp Service
+  version: 0.1.0
+  description: |
+    Shared API contract for Module 0. The Python track (FastAPI) and the Java track
+    (Spring Boot + Spring AI) both implement exactly this contract, and the shared
+    Gherkin features in `shared/features/` are run against both implementations.
+
+    Conventions:
+    - JSON field names are snake_case.
+    - Invalid requests return HTTP 422 with an RFC 9457 `application/problem+json` body.
+    - Every response carries an `X-Request-ID` header (echoed if the client sent a valid one).
+servers:
+  - url: http://localhost:8000
+    description: Python track (FastAPI)
+  - url: http://localhost:8080
+    description: Java track (Spring Boot)
+
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Liveness/readiness check used by Docker, Compose and orchestrators.
+      responses:
+        "200":
+          description: Service is healthy.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /chat:
+    post:
+      operationId: chat
+      summary: Send one message to the configured LLM provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: The model's reply.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatResponse" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "502": { $ref: "#/components/responses/ProviderError" }
+        "503": { $ref: "#/components/responses/ProviderUnavailable" }
+
+  /chat/stream:
+    post:
+      operationId: chatStream
+      summary: Stream the model's reply as Server-Sent Events.
+      description: |
+        Each chunk is sent as an SSE `message` event whose data is `{"delta": "<text>"}`.
+        The stream ends with an event named `done` (data `{}`), or an event named
+        `error` (data `{"detail": "..."}`) if the provider fails mid-stream.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+
+  /chat/batch:
+    post:
+      operationId: chatBatch
+      summary: Send many messages concurrently, with a concurrency limit and retries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchChatRequest" }
+      responses:
+        "200":
+          description: One result per message, in the original order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchChatResponse" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+
+  /vectors/similarity:
+    post:
+      operationId: vectorSimilarity
+      summary: Compare two vectors with cosine similarity, dot product, or Euclidean distance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimilarityRequest" }
+      responses:
+        "200":
+          description: The computed value.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimilarityResponse" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+
+  /statistics/bootstrap-ci:
+    post:
+      operationId: bootstrapConfidenceInterval
+      summary: Percentile bootstrap confidence interval for the mean of a sample.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BootstrapRequest" }
+      responses:
+        "200":
+          description: The sample mean and its confidence interval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BootstrapResponse" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+
+components:
+  responses:
+    InvalidRequest:
+      description: The request failed validation.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ProviderError:
+      description: The LLM provider returned a non-retryable error.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ProviderUnavailable:
+      description: The LLM provider is temporarily unavailable (retries exhausted).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [UP, DOWN] }
+
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 8000, description: Must not be blank. }
+        system: { type: [string, "null"], maxLength: 4000 }
+
+    ChatResponse:
+      type: object
+      required: [reply, provider, model]
+      properties:
+        reply: { type: string }
+        provider: { type: string, examples: [fake, openai] }
+        model: { type: string }
+
+    BatchChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 8000 }
+        max_concurrency: { type: [integer, "null"], minimum: 1, maximum: 64 }
+
+    BatchItem:
+      type: object
+      required: [index, status, reply, attempts, error]
+      properties:
+        index: { type: integer, minimum: 0 }
+        status: { type: string, enum: [ok, failed] }
+        reply: { type: [string, "null"] }
+        attempts: { type: integer, minimum: 1 }
+        error: { type: [string, "null"] }
+
+    BatchChatResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/BatchItem" }
+
+    SimilarityRequest:
+      type: object
+      required: [a, b]
+      properties:
+        a: { type: array, minItems: 1, maxItems: 8192, items: { type: number } }
+        b: { type: array, minItems: 1, maxItems: 8192, items: { type: number } }
+        metric: { type: string, enum: [cosine, dot, euclidean], default: cosine }
+
+    SimilarityResponse:
+      type: object
+      required: [metric, value]
+      properties:
+        metric: { type: string, enum: [cosine, dot, euclidean] }
+        value: { type: number }
+
+    BootstrapRequest:
+      type: object
+      required: [values]
+      description: "resamples x len(values) must not exceed 5,000,000."
+      properties:
+        values: { type: array, minItems: 2, maxItems: 10000, items: { type: number } }
+        confidence: { type: number, exclusiveMinimum: 0, exclusiveMaximum: 1, default: 0.95 }
+        resamples: { type: integer, minimum: 100, maximum: 20000, default: 2000 }
+        seed: { type: [integer, "null"], description: Fixes the random generator for reproducible results. }
+
+    BootstrapResponse:
+      type: object
+      required: [mean, lower, upper, confidence, resamples]
+      properties:
+        mean: { type: number }
+        lower: { type: number }
+        upper: { type: number }
+        confidence: { type: number }
+        resamples: { type: integer }
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details. A missing `type` means "about:blank" (RFC 9457 section 3.1.1).
+      required: [title, status]
+      properties:
+        type: { type: string, default: about:blank }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }

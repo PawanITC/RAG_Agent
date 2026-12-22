@@ -1,0 +1,13 @@
+# Test profile: deterministic fake LLM, no retry delays, human-readable logs.
+bootcamp:
+  llm:
+    provider: fake
+  retry:
+    base-delay-seconds: 0.0
+
+logging:
+  structured:
+    format:
+      console: ""
+  level:
+    root: WARN

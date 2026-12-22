@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7. Your first LLM call · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Chat-completion APIs, tokens, sampling, streaming, the OpenAI-compatible wire format, and a vendor-neutral LLM port implemented with FastAPI and Spring AI.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}};</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html" aria-current="page">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 7. Your first LLM call</p>
+      <h1>7. Your first LLM call</h1>
+      <p class="lead">An LLM API looks like "send text, get text back". Under that simple surface sit tokens, a
+        probability distribution over the next token, sampling choices, streaming, failure modes, and cost. This
+        chapter explains each piece and shows how the bootcamp service talks to <em>any</em> model through one
+        vendor-neutral port, in FastAPI and in Spring AI.</p>
+      <div class="meta">
+        <span class="badge">≈ 75 minutes</span>
+        <span class="badge">Prerequisites: chapters 5 and 6</span>
+        <span class="badge python">httpx2 · FastAPI</span>
+        <span class="badge java">Spring AI ChatClient</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Describe a chat-completion request: roles, statelessness, and why the full conversation is re-sent on every call.</li>
+          <li>Explain tokens and context windows, and estimate the cost and latency of a request from token counts.</li>
+          <li>Derive how temperature reshapes the softmax distribution; explain top-k, top-p (nucleus) and why outputs are not fully reproducible.</li>
+          <li>Read and write the OpenAI-compatible Chat Completions wire format, including the streamed SSE form.</li>
+          <li>Run a free local model with Ollama and point both services at it with environment variables only.</li>
+          <li>Explain the <code>LlmClient</code> port, the two real adapters, the deterministic fake, and how provider errors are classified.</li>
+          <li>Handle API keys safely.</li>
+        </ul>
+      </section>
+
+      <h2 id="chat-api">What a chat-completion API is</h2>
+      <p>Modern LLM APIs take a <strong>list of messages</strong> and return the model's next message. Each message has
+        a <em>role</em>:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Role</th><th>Purpose</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td><code>system</code></td><td>Instructions that frame the whole conversation: persona, rules, output format.</td><td>"Answer only from the provided context. Cite sources."</td></tr>
+            <tr><td><code>user</code></td><td>What the human (or your application) says.</td><td>"What is retrieval-augmented generation?"</td></tr>
+            <tr><td><code>assistant</code></td><td>Earlier replies of the model, sent back so it can "remember" them.</td><td>"RAG combines a retriever with a generator..."</td></tr>
+            <tr><td><code>tool</code></td><td>Results of tool calls (Module 11 onward).</td><td><code>{"temperature_c": 21}</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout theory">
+        <strong>The model is stateless</strong>
+        <p>The server keeps no memory between requests. A "conversation" exists only because the <em>client</em>
+          re-sends every earlier message each turn. Three consequences follow, and the rest of the course is built
+          around them: (1) each turn costs more than the last, because the input grows; (2) the context window is a
+          hard ceiling on how much history and retrieved evidence fits; (3) "memory" is an engineering problem you
+          solve yourself - by truncating, summarizing, or <em>retrieving</em> the relevant past. That last idea is
+          exactly what RAG generalizes.</p>
+      </div>
+
+      <p>Internally the provider turns the message list into one long token sequence using a <em>chat template</em>
+        (special tokens mark where each role starts and ends) and asks the model to continue it. A system message is
+        not magic; it is just text the model was trained to treat as high-priority instructions.</p>
+
+      <h2 id="tokens">Tokens, tokenization and context windows</h2>
+      <p>Models do not see characters or words; they see <strong>tokens</strong> - integer IDs for pieces of text
+        produced by a sub-word tokenizer such as byte-pair encoding (BPE). Frequent words become one token; rare words,
+        numbers and non-English text split into several. A useful rule of thumb for English is about 4 characters or
+        0.75 words per token, but it varies by tokenizer and language, so always measure with the model's own tokenizer.</p>
+
+      <div class="diagram" role="img" aria-label="Tokenization example">"Retrieval-augmented generation"  →  ["Ret", "rieval", "-", "aug", "mented", " generation"]
+                                    →  [ 9781,  31446,   12,  7493,  28078,     9659 ]   (IDs are illustrative)</div>
+
+      <p>Tokens matter for three reasons:</p>
+      <ul>
+        <li><strong>Cost.</strong> Providers bill per input token and per output token, with output usually several times more expensive.</li>
+        <li><strong>Latency.</strong> Input tokens are processed in parallel (the <em>prefill</em> phase), but output tokens are generated one at a time (the <em>decode</em> phase). Output length dominates latency.</li>
+        <li><strong>Limits.</strong> The <em>context window</em> is the maximum number of tokens (input + output) the model can attend to in one request. Everything - system prompt, history, retrieved documents, the answer - must fit.</li>
+      </ul>
+
+      <div class="callout warning">
+        <strong>Long context is not free context</strong>
+        <p>Even when a document fits in the window, models use information in the middle of a long context less
+          reliably than information near the start or end (Liu et al., "Lost in the Middle", 2024). Retrieval that sends
+          the <em>right</em> few passages often beats sending everything. You will measure this in Lab 5.</p>
+      </div>
+
+      <h2 id="sampling">Next-token prediction and sampling</h2>
+      <p>At each step the model outputs a vector of real-valued scores (<em>logits</em>) \(z_1,\dots,z_V\), one per
+        vocabulary token. The softmax turns them into a probability distribution. <strong>Temperature</strong>
+        \(T &gt; 0\) divides the logits before the softmax:</p>
+      \[ p_i(T) \;=\; \frac{\exp(z_i / T)}{\sum_{j=1}^{V} \exp(z_j / T)} \]
+      <ul>
+        <li>\(T = 1\): the model's own distribution.</li>
+        <li>\(T \to 0\): the distribution concentrates on \(\arg\max_i z_i\) - <em>greedy</em> decoding. Many APIs treat \(T = 0\) as greedy.</li>
+        <li>\(T &gt; 1\): the distribution flattens toward uniform; outputs become more diverse and more error-prone.</li>
+      </ul>
+
+      <div class="callout theory">
+        <strong>Why temperature works this way</strong>
+        <p>For two tokens the ratio of probabilities is \(p_i / p_j = \exp\big((z_i - z_j)/T\big)\). Dividing by a
+          small \(T\) magnifies every logit gap, so the leader wins by more; a large \(T\) shrinks the gaps. Temperature
+          never changes the <em>ranking</em> of tokens, only how peaked the distribution is. Lowering \(T\) also lowers
+          the entropy \(H(p) = -\sum_i p_i \log p_i\).</p>
+      </div>
+
+      <p>Two truncation methods cut off the unreliable tail before sampling:</p>
+      <ul>
+        <li><strong>Top-k:</strong> keep only the \(k\) most likely tokens, renormalize, sample.</li>
+        <li><strong>Top-p (nucleus) sampling</strong> (Holtzman et al., 2020): keep the smallest set of tokens whose
+          cumulative probability is at least \(p\), renormalize, sample. The set adapts: it is small when the model is
+          confident and large when it is not.</li>
+      </ul>
+
+      <h3 id="determinism">Determinism and seeds</h3>
+      <p>Even at \(T = 0\) with a fixed <code>seed</code>, hosted models are usually only <em>mostly</em> reproducible.
+        Batched GPU inference changes the order of floating-point additions (see <a href="08-numerics-tensors.html">chapter 8</a>:
+        addition is not associative), providers update model weights, and mixture-of-experts routing can depend on other
+        requests in the batch. For research this means: <strong>never trust a single run</strong>. Repeat, report
+        variance, and use the bootstrap from <a href="02-math-foundations.html">chapter 2</a>. For software it means:
+        <strong>never write tests that depend on exact model output</strong> - hence the fake LLM below.</p>
+
+      <h2 id="streaming">Streaming and time-to-first-token</h2>
+      <p>Because decoding produces one token at a time, a provider can send each piece as soon as it exists. Two
+        latency numbers matter:</p>
+      <ul>
+        <li><strong>Time to first token (TTFT):</strong> network + queueing + prefill of the whole prompt. Grows with input length.</li>
+        <li><strong>Inter-token latency:</strong> time per output token during decode. Total time ≈ TTFT + output tokens × inter-token latency.</li>
+      </ul>
+      <p>Streaming does not make generation faster; it makes it <em>feel</em> faster, and it lets a client stop early.
+        Our service exposes it as <code>POST /chat/stream</code> using Server-Sent Events (chapter 6).</p>
+
+      <h3 id="back-of-envelope">Back-of-envelope estimates</h3>
+      <p>Suppose a RAG request has a 300-token system prompt, 5 retrieved passages of 200 tokens each, a 50-token
+        question, and a 250-token answer. Input is \(300 + 1000 + 50 = 1350\) tokens, output 250 tokens. With a
+        hypothetical price of \$0.50 per million input tokens and \$2.00 per million output tokens:</p>
+      \[ \text{cost} = 1350 \times 0.50\times10^{-6} + 250 \times 2.00\times10^{-6} \approx \$0.0012 \text{ per request.} \]
+      <p>At 50 output tokens per second the decode phase alone takes about 5 seconds. Notice that output dominates
+        both cost and latency even though it is the smaller number of tokens. Prices here are illustrative; always use
+        your provider's current price list.</p>
+
+      <h2 id="wire-format">The OpenAI-compatible wire format</h2>
+      <p>The Chat Completions format popularised by OpenAI has become a de-facto standard. OpenAI, Ollama, vLLM,
+        LM Studio and many gateways accept it at <code>POST {base_url}/chat/completions</code>. Writing to this one
+        format lets the same client talk to a hosted frontier model or a free model on your laptop.</p>
+
+      <div class="two-col">
+        <div>
+          <span class="code-label">Request</span>
+          <pre><code>POST /v1/chat/completions
+Authorization: Bearer $API_KEY
+Content-Type: application/json
+
+{
+  "model": "llama3.2",
+  "messages": [
+    {"role": "system", "content": "be brief"},
+    {"role": "user", "content": "hello"}
+  ],
+  "stream": false
+}</code></pre>
+        </div>
+        <div>
+          <span class="code-label">Response (abridged)</span>
+          <pre><code>{
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Hi! How can I help?"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {"prompt_tokens": 18,
+            "completion_tokens": 7}
+}</code></pre>
+        </div>
+      </div>
+
+      <p>With <code>"stream": true</code> the response is an SSE stream. Each event carries a <em>delta</em>, and the
+        literal sentinel <code>[DONE]</code> ends the stream:</p>
+      <pre><code>data: {"choices":[{"delta":{"role":"assistant"}}]}
+
+data: {"choices":[{"delta":{"content":"Hel"}}]}
+
+data: {"choices":[{"delta":{"content":"lo"}}]}
+
+data: [DONE]</code></pre>
+      <p>This is exactly the stream that <code>tests/unit/test_openai_compatible.py</code> feeds to the Python adapter
+        through <code>httpx2.MockTransport</code>, asserting that it yields <code>["Hel", "lo"]</code>.</p>
+
+      <div class="callout tip">
+        <strong>Two different SSE streams</strong>
+        <p>Do not confuse the provider's stream (OpenAI format, ends with <code>[DONE]</code>) with <em>our</em>
+          service's stream (shared contract: <code>{"delta": "..."}</code> events, then an event named <code>done</code>
+          or <code>error</code>). The adapter translates the first into chunks; the API layer re-encodes them as the second.
+          Your clients depend on your contract, never on the vendor's.</p>
+      </div>
+
+      <h2 id="local-model">Running a free local model with Ollama</h2>
+      <p>You do not need a paid API key for this course. <a href="https://ollama.com">Ollama</a> serves open-weight
+        models with an OpenAI-compatible API on port 11434. The module's <code>compose.yaml</code> has an optional
+        <code>local-llm</code> profile for it:</p>
+      <pre><code># from modules/00-bootcamp
+docker compose --profile local-llm up --build --wait
+docker compose exec ollama ollama pull llama3.2
+
+# restart both services against the real model
+BOOTCAMP_LLM_PROVIDER=openai docker compose --profile local-llm up --wait
+
+curl -s localhost:8000/chat -H 'content-type: application/json' \
+     -d '{"message":"Explain RAG in one sentence."}'
+curl -s localhost:8080/chat -H 'content-type: application/json' \
+     -d '{"message":"Explain RAG in one sentence."}'</code></pre>
+
+      <p>Inside Compose, the services reach the model by its service name, which is the default in
+        <code>compose.yaml</code>: <code>BOOTCAMP_LLM_BASE_URL=http://ollama:11434/v1</code>. When you run a service
+        directly on your machine instead (for example <code>uvicorn</code> or <code>java -jar</code>), the default
+        configuration in both tracks is <code>http://localhost:11434/v1</code>. Note that the base URL
+        <strong>includes <code>/v1</code></strong> in both languages, so one variable means the same thing everywhere.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Variable</th><th>Meaning</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>BOOTCAMP_LLM_PROVIDER</code></td><td><code>fake</code> or <code>openai</code> (any OpenAI-compatible server)</td><td><code>fake</code></td></tr>
+            <tr><td><code>BOOTCAMP_LLM_BASE_URL</code></td><td>API root including <code>/v1</code></td><td><code>http://localhost:11434/v1</code> (Compose: <code>http://ollama:11434/v1</code>)</td></tr>
+            <tr><td><code>BOOTCAMP_LLM_MODEL</code></td><td>Model name sent in the request</td><td><code>llama3.2</code></td></tr>
+            <tr><td><code>BOOTCAMP_LLM_API_KEY</code></td><td>Bearer token (Ollama ignores it)</td><td><code>not-set</code></td></tr>
+            <tr><td><code>BOOTCAMP_LLM_TIMEOUT_SECONDS</code></td><td>Per-request timeout</td><td><code>60</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="port">One port, many adapters</h2>
+      <p>Business logic should never import a vendor SDK. The domain defines a <strong>port</strong> - an interface
+        describing what it needs from a language model - and <strong>adapters</strong> in the infrastructure layer
+        implement it (chapter 9 covers the architecture). Swapping OpenAI for Ollama, or a real model for a fake, is a
+        configuration change, not a code change.</p>
+
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/ports.py
+class LlmClient(Protocol):
+    """A chat-completion capable language model."""
+
+    @property
+    def provider(self) -&gt; str: ...
+
+    @property
+    def model(self) -&gt; str: ...
+
+    async def complete(self, prompt: ChatPrompt) -&gt; str:
+        """Return the full reply. Raises ``TransientLlmError`` or ``LlmError``."""
+        ...
+
+    def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+        """Yield the reply in chunks as the model produces them."""
+        ...
+
+    async def aclose(self) -&gt; None:
+        """Release network resources."""
+        ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/port/LlmClient.java
+public interface LlmClient {
+
+    String provider();
+
+    String model();
+
+    /** Returns the full reply. Throws TransientLlmException or LlmException. */
+    String complete(ChatPrompt prompt);
+
+    /** Returns the reply in chunks as the model produces them. Callers must close the stream. */
+    Stream&lt;String&gt; stream(ChatPrompt prompt);
+}</code></pre></div>
+      </div>
+
+      <p>Note the error vocabulary is part of the port: adapters must translate vendor failures into
+        <code>TransientLlmError</code>/<code>TransientLlmException</code> (retrying may help) or
+        <code>LlmError</code>/<code>LlmException</code> (it will not). The batch service from chapter 5 retries only the
+        first kind, and the API maps them to HTTP 503 and 502 respectively.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Adapter</th><th>Python</th><th>Java</th><th>Selected when</th></tr></thead>
+          <tbody>
+            <tr><td>Fake (deterministic)</td><td><code>infrastructure/llm/fake.py</code> <code>FakeLlmClient</code></td><td><code>infrastructure/llm/FakeLlmClient.java</code></td><td><code>BOOTCAMP_LLM_PROVIDER=fake</code> (default)</td></tr>
+            <tr><td>OpenAI-compatible</td><td><code>infrastructure/llm/openai_compatible.py</code> <code>OpenAICompatibleLlmClient</code> (raw HTTP with httpx2)</td><td><code>infrastructure/llm/SpringAiLlmClient.java</code> (Spring AI <code>ChatClient</code>)</td><td><code>BOOTCAMP_LLM_PROVIDER=openai</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="python-adapter">The Python adapter: raw HTTP, nothing hidden</h2>
+      <p>The Python track deliberately implements the wire format by hand with <code>httpx2.AsyncClient</code>, so you
+        see every byte. Status codes are classified once, in one place:</p>
+      <pre><code># src/bootcamp/infrastructure/llm/openai_compatible.py (abridged)
+_TRANSIENT_STATUS = {408, 409, 429, 500, 502, 503, 504}
+
+
+class OpenAICompatibleLlmClient:
+    provider = "openai"
+
+    def __init__(self, *, base_url: str, api_key: str, model: str,
+                 timeout_seconds: float = 60.0,
+                 transport: httpx2.AsyncBaseTransport | None = None) -&gt; None:
+        self._model = model
+        self._http = httpx2.AsyncClient(
+            base_url=base_url,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout_seconds,
+            transport=transport,
+        )
+
+    def _payload(self, prompt: ChatPrompt, *, stream: bool) -&gt; dict[str, Any]:
+        messages = []
+        if prompt.system:
+            messages.append({"role": "system", "content": prompt.system})
+        messages.append({"role": "user", "content": prompt.message})
+        return {"model": self._model, "messages": messages, "stream": stream}
+
+    @staticmethod
+    def _raise_for_status(response: httpx2.Response) -&gt; None:
+        if response.is_success:
+            return
+        message = f"provider returned HTTP {response.status_code}"
+        if response.status_code in _TRANSIENT_STATUS:
+            raise TransientLlmError(message)
+        raise LlmError(message)
+
+    async def complete(self, prompt: ChatPrompt) -&gt; str:
+        try:
+            response = await self._http.post(
+                "/chat/completions", json=self._payload(prompt, stream=False)
+            )
+        except httpx2.TransportError as exc:  # timeouts, connection errors
+            raise TransientLlmError(f"provider unreachable: {exc!r}") from exc
+        self._raise_for_status(response)
+        ...
+        return str(content or "")</code></pre>
+
+      <div class="callout theory">
+        <strong>Why these status codes are "transient"</strong>
+        <p><code>408</code> (request timeout), <code>409</code> (conflict, sometimes used for overloaded state),
+          <code>429</code> (rate limited) and <code>5xx</code> (server-side failure) describe conditions that can
+          change by themselves, so a retry with backoff is reasonable. <code>400</code>, <code>401</code>,
+          <code>403</code>, <code>404</code> describe a problem with <em>your</em> request - wrong model name, bad key -
+          and retrying only burns quota. Network-level failures (<code>httpx2.TransportError</code>: DNS, refused
+          connection, timeout) are also transient. The unit test
+          <code>test_http_errors_are_classified</code> pins this behaviour.</p>
+      </div>
+
+      <p>The <code>transport</code> parameter is a seam for testing: unit tests pass
+        <code>httpx2.MockTransport(handler)</code> to exercise real request-building and response-parsing code with no
+        network at all.</p>
+
+      <h2 id="java-adapter">The Java adapter: Spring AI ChatClient</h2>
+      <p>The Java track uses Spring AI, which wraps the official OpenAI Java SDK and works with any OpenAI-compatible
+        endpoint. Spring Boot auto-configuration builds a <code>ChatClient.Builder</code> from
+        <code>spring.ai.openai.*</code> properties; <code>LlmConfiguration</code> wraps it in our adapter only when
+        <code>bootcamp.llm.provider=openai</code>.</p>
+      <pre><code>// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/SpringAiLlmClient.java (abridged)
+public final class SpringAiLlmClient implements LlmClient {
+
+    private static final Set&lt;Integer&gt; TRANSIENT_STATUS = Set.of(408, 409, 429, 500, 502, 503, 504);
+
+    @Override
+    public String complete(ChatPrompt prompt) {
+        try {
+            String content = request(prompt).call().content();
+            return content == null ? "" : content;
+        } catch (RuntimeException e) {
+            throw translate(e);
+        }
+    }
+
+    @Override
+    public Stream&lt;String&gt; stream(ChatPrompt prompt) {
+        try {
+            return request(prompt).stream().content().onErrorMap(SpringAiLlmClient::translate).toStream();
+        } catch (RuntimeException e) {
+            throw translate(e);
+        }
+    }
+
+    private ChatClient.ChatClientRequestSpec request(ChatPrompt prompt) {
+        ChatClient.ChatClientRequestSpec spec = chatClient.prompt().user(prompt.message());
+        if (prompt.system() != null &amp;&amp; !prompt.system().isBlank()) {
+            spec = spec.system(prompt.system());
+        }
+        return spec;
+    }
+
+    /** Walks the cause chain and maps vendor errors to domain errors. */
+    static LlmException translate(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof LlmException domainError) {
+                return domainError;
+            }
+            if (t instanceof OpenAIServiceException http) {
+                String message = "provider returned HTTP " + http.statusCode();
+                return TRANSIENT_STATUS.contains(http.statusCode())
+                        ? new TransientLlmException(message, error)
+                        : new LlmException(message, error);
+            }
+            if (t instanceof OpenAIIoException || t instanceof OpenAIRetryableException
+                    || t instanceof IOException || t instanceof TimeoutException) {
+                return new TransientLlmException("provider unreachable: " + t.getMessage(), error);
+            }
+        }
+        return new LlmException("provider error: " + error.getMessage(), error);
+    }
+}</code></pre>
+
+      <ul>
+        <li><strong>Fluent request spec.</strong> <code>chatClient.prompt().system(...).user(...)</code> builds the message list; <code>.call().content()</code> blocks for the full reply.</li>
+        <li><strong>Streaming.</strong> <code>.stream().content()</code> returns a Reactor <code>Flux&lt;String&gt;</code>. The port speaks plain <code>java.util.stream.Stream</code>, so the adapter converts with <code>toStream()</code>, which blocks the calling thread per element - cheap on a virtual thread (chapter 5).</li>
+        <li><strong>Errors inside a stream</strong> surface while iterating, not when the stream is created, so <code>onErrorMap(SpringAiLlmClient::translate)</code> translates them inside the Flux.</li>
+        <li><strong>Cause-chain walk.</strong> Frameworks wrap exceptions; looking through <code>getCause()</code> finds the real reason. <code>OpenAIServiceException.statusCode()</code> gives the HTTP status from the SDK.</li>
+      </ul>
+
+      <p>The relevant configuration in <code>application.yml</code>:</p>
+      <pre><code>spring:
+  ai:
+    openai:                  # any OpenAI-compatible endpoint: OpenAI, Ollama, vLLM, LM Studio ...
+      api-key: ${BOOTCAMP_LLM_API_KEY:not-set}
+      base-url: ${BOOTCAMP_LLM_BASE_URL:http://localhost:11434/v1}
+      timeout: ${BOOTCAMP_LLM_TIMEOUT_SECONDS:60}s
+      max-retries: 0         # retries are a domain concern (see Retrier), not hidden in the SDK
+      chat:
+        model: ${bootcamp.llm.model}</code></pre>
+
+      <div class="callout warning">
+        <strong>Why <code>max-retries: 0</code></strong>
+        <p>The OpenAI SDK retries by default. If the SDK retries 3 times and our <code>Retrier</code> also retries 3
+          times, one batch item can cause up to 9 calls, and the <code>attempts</code> number we report would be a lie.
+          Retries are a <em>policy decision</em> that belongs in the domain, where it is visible, configurable
+          (<code>BOOTCAMP_RETRY_MAX_ATTEMPTS</code>) and tested. Hidden retries in libraries also amplify load during an
+          outage - the opposite of what you want. The Python adapter has no retry logic for the same reason.</p>
+      </div>
+
+      <h2 id="calling">Calling the service</h2>
+      <p>The HTTP surface is identical in both tracks (shared <code>openapi.yaml</code>):</p>
+      <pre><code># blocking
+curl -s localhost:8000/chat -H 'content-type: application/json' \
+     -d '{"message": "What is RAG?", "system": "Answer in one sentence."}'
+# {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}
+
+# streaming (-N disables curl's buffering)
+curl -sN -X POST localhost:8080/chat/stream -H 'content-type: application/json' \
+     -d '{"message": "hi there"}'
+# data:{"delta":"Echo: "}
+# data:{"delta":"hi "}
+# data:{"delta":"there"}
+# event:done
+# data:{}</code></pre>
+      <p>The routes delegate to <code>ChatService</code>, which returns the reply together with the adapter's
+        <code>provider</code> and <code>model</code>, so every response says which model produced it - essential when
+        you later compare models in experiments.</p>
+
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/services.py
+class ChatService:
+    """Single-message chat, blocking or streaming."""
+
+    def __init__(self, llm: LlmClient) -&gt; None:
+        self._llm = llm
+
+    async def chat(self, prompt: ChatPrompt) -&gt; ChatReply:
+        reply = await self._llm.complete(prompt)
+        return ChatReply(reply=reply, provider=self._llm.provider, model=self._llm.model)
+
+    def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+        return self._llm.stream(prompt)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/ChatService.java
+public final class ChatService {
+
+    private final LlmClient llm;
+
+    public ChatService(LlmClient llm) {
+        this.llm = llm;
+    }
+
+    public ChatReply chat(ChatPrompt prompt) {
+        return new ChatReply(llm.complete(prompt), llm.provider(), llm.model());
+    }
+
+    public Stream&lt;String&gt; stream(ChatPrompt prompt) {
+        return llm.stream(prompt);
+    }
+}</code></pre></div>
+      </div>
+
+      <h2 id="fake">The deterministic fake LLM</h2>
+      <p>Tests, CI and local development use <code>FakeLlmClient</code>. It is not a mock that returns canned values
+        per test; it is a small, fully specified <em>simulation</em> with the same behaviour in both languages:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Input message</th><th>Behaviour</th><th>Used to test</th></tr></thead>
+          <tbody>
+            <tr><td>anything else</td><td>replies <code>"Echo: &lt;message&gt;"</code>; streams it word by word</td><td>happy path, streaming</td></tr>
+            <tr><td>starts with <code>flaky:</code></td><td>raises a transient error on every odd-numbered call for that message, so the first attempt fails and the retry succeeds</td><td>retries (<code>attempts = 2</code>)</td></tr>
+            <tr><td>starts with <code>fail:</code></td><td>always raises a transient error</td><td>retry exhaustion, failure isolation (<code>attempts = 3</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/infrastructure/llm/fake.py (abridged)
+class FakeLlmClient:
+    provider = "fake"
+    model = "fake-echo"
+
+    def __init__(self) -&gt; None:
+        self._calls: Counter[str] = Counter()
+
+    def _simulate_failures(self, message: str) -&gt; None:
+        if message.startswith("fail:"):
+            raise TransientLlmError("simulated persistent outage")
+        if message.startswith("flaky:"):
+            self._calls[message] += 1
+            if self._calls[message] % 2 == 1:
+                raise TransientLlmError("simulated transient failure")
+
+    async def complete(self, prompt: ChatPrompt) -&gt; str:
+        self._simulate_failures(prompt.message)
+        await asyncio.sleep(0)  # behave like real I/O: yield control to the event loop
+        return self._reply(prompt)
+
+    async def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+        self._simulate_failures(prompt.message)
+        words = self._reply(prompt).split(" ")
+        for i, word in enumerate(words):
+            await asyncio.sleep(0)
+            yield word if i == len(words) - 1 else word + " "</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/infrastructure/llm/FakeLlmClient.java (abridged)
+public final class FakeLlmClient implements LlmClient {
+
+    private final ConcurrentHashMap&lt;String, AtomicInteger&gt; calls = new ConcurrentHashMap&lt;&gt;();
+
+    @Override
+    public String complete(ChatPrompt prompt) {
+        simulateFailures(prompt.message());
+        return reply(prompt);
+    }
+
+    @Override
+    public Stream&lt;String&gt; stream(ChatPrompt prompt) {
+        simulateFailures(prompt.message());
+        String[] words = reply(prompt).split(" ", -1);
+        int last = words.length - 1;
+        return IntStream.rangeClosed(0, last).mapToObj(i -&gt; i == last ? words[i] : words[i] + " ");
+    }
+
+    private void simulateFailures(String message) {
+        if (message.startsWith("fail:")) {
+            throw new TransientLlmException("simulated persistent outage");
+        }
+        if (message.startsWith("flaky:")) {
+            int call = calls.computeIfAbsent(message, k -&gt; new AtomicInteger()).incrementAndGet();
+            if (call % 2 == 1) {
+                throw new TransientLlmException("simulated transient failure");
+            }
+        }
+    }
+}</code></pre></div>
+      </div>
+
+      <p>The Java version uses <code>ConcurrentHashMap</code> and <code>AtomicInteger</code> because batch requests
+        run on many virtual threads at once; the Python version can use a plain <code>Counter</code> because asyncio
+        code runs on one thread and only switches tasks at <code>await</code> points. Java's
+        <code>split(" ", -1)</code> keeps trailing empty strings, matching Python's <code>split(" ")</code> exactly -
+        a small detail, but parity tests catch exactly these details.</p>
+
+      <div class="callout theory">
+        <strong>Why tests never call a real model by default</strong>
+        <p>A test must be <em>deterministic</em> (same input, same verdict), <em>fast</em>, <em>free</em> and
+          <em>hermetic</em> (no outside dependency). Real LLMs fail all four: outputs vary, calls take seconds, cost money,
+          and need network and keys. So the test pyramid (chapter 10) uses the fake for unit, API, contract and BDD
+          tests, and keeps a small, separately-run set of live tests. The Python project declares a
+          <code>live_llm</code> pytest marker for these ("calls a real LLM provider (costs money, nondeterministic); run
+          explicitly with -m live_llm"); the Java equivalent is a JUnit <code>@Tag</code>. Module 0 ships no live tests;
+          you will write your first one in the lab. Live tests assert <em>properties</em> (non-empty reply, latency under
+          a bound, valid JSON) rather than exact strings.</p>
+      </div>
+
+      <h2 id="secrets">Handling API keys</h2>
+      <ul>
+        <li><strong>Configuration, not code.</strong> The key is read from <code>BOOTCAMP_LLM_API_KEY</code> in both tracks. Locally, put it in a <code>.env</code> file next to <code>compose.yaml</code> (Compose reads it) or in your shell; in CI and production use the platform's secret store.</li>
+        <li><strong>Never commit it.</strong> The repository's <code>.gitignore</code> excludes <code>.env</code> and <code>.env.*</code>, and both <code>.dockerignore</code> files exclude them so a key is never baked into an image layer.</li>
+        <li><strong>Never log it.</strong> In Python the setting is a Pydantic <code>SecretStr</code>, whose <code>repr</code> prints <code>**********</code>; the raw value is read once with <code>get_secret_value()</code> in <code>container.py</code> when building the adapter.</li>
+        <li><strong>Least privilege.</strong> Use a project-scoped key with a spending limit for coursework; rotate it if it ever leaks.</li>
+      </ul>
+      <pre><code># src/bootcamp/core/config.py (excerpt)
+llm_api_key: SecretStr = SecretStr("not-set")
+
+# src/bootcamp/container.py (excerpt)
+return OpenAICompatibleLlmClient(
+    base_url=settings.llm_base_url,
+    api_key=settings.llm_api_key.get_secret_value(),
+    model=settings.llm_model,
+    timeout_seconds=settings.llm_timeout_seconds,
+)</code></pre>
+
+      <div class="callout danger">
+        <strong>Prompts are data you send to a third party</strong>
+        <p>Everything in a prompt - including retrieved documents - leaves your system when you call a hosted model.
+          Do not send personal or confidential data to an external provider without permission; use a local model
+          (Ollama) when in doubt. Module 20 covers the security side in depth.</p>
+      </div>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>A user has a 20-turn conversation. Why does turn 20 cost more than turn 1, even if both questions are short?</summary>
+          <p>The model is stateless, so the client re-sends all earlier messages every turn. Turn 20's input contains the 19 previous exchanges, so input tokens - and cost and time-to-first-token - grow with the conversation length.</p></details>
+        <details><summary>What happens to the probabilities of two tokens with logits 2.0 and 1.0 as the temperature goes from 1 to 0.5?</summary>
+          <p>The ratio is \(\exp((2-1)/T)\): about 2.7 at \(T=1\) and about 7.4 at \(T=0.5\). The leading token becomes more dominant; the ranking does not change.</p></details>
+        <details><summary>Why can top-p sampling be better than top-k?</summary>
+          <p>Top-k keeps a fixed number of tokens regardless of confidence. Top-p keeps the smallest set covering probability mass \(p\), so it keeps few tokens when the model is confident and many when it is uncertain, avoiding both an over-truncated and an over-long tail.</p></details>
+        <details><summary>Why do we set <code>temperature=0</code> and a seed, but still not write tests that compare exact model output?</summary>
+          <p>Hosted inference is not bit-reproducible: batching changes floating-point summation order, providers update models, and routing can vary. Exact-output tests would be flaky. Tests use the deterministic fake; live tests check properties.</p></details>
+        <details><summary>The provider returns HTTP 401. Does the batch service retry? What does <code>/chat</code> return?</summary>
+          <p>401 is not in the transient set, so the adapter raises <code>LlmError</code>/<code>LlmException</code>. The retrier does not retry it (the item fails with <code>attempts = 1</code>), and <code>/chat</code> returns a 502 problem response.</p></details>
+        <details><summary>Why does <code>application.yml</code> set <code>spring.ai.openai.max-retries: 0</code>?</summary>
+          <p>To keep retry policy in one visible, tested place (the domain <code>Retrier</code>). SDK retries would multiply with ours, falsify the reported attempt count, and hide extra load during outages.</p></details>
+        <details><summary>Inside Compose, why is the base URL <code>http://ollama:11434/v1</code> and not <code>localhost</code>?</summary>
+          <p>Each container has its own network namespace; <code>localhost</code> inside the service container is the container itself. Compose provides DNS so containers reach each other by service name.</p></details>
+        <details><summary>Why does the Java fake use <code>ConcurrentHashMap</code> while the Python fake uses a plain <code>Counter</code>?</summary>
+          <p>Java batch items run on many threads in parallel, so shared state needs thread-safe structures. Python asyncio tasks run on one thread and only interleave at <code>await</code> points, and the counter update has no <code>await</code> in it.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Holtzman, Buys, Du, Forbes, Choi (2020). <em>The Curious Case of Neural Text Degeneration</em>. ICLR. (nucleus sampling)</li>
+        <li>Sennrich, Haddow, Birch (2016). <em>Neural Machine Translation of Rare Words with Subword Units</em>. ACL. (BPE tokenization)</li>
+        <li>Liu et al. (2024). <em>Lost in the Middle: How Language Models Use Long Contexts</em>. TACL.</li>
+        <li>Jurafsky &amp; Martin. <em>Speech and Language Processing</em>, 3rd ed. draft - chapters on language models and transformers. <a href="https://web.stanford.edu/~jurafsky/slp3/">web.stanford.edu/~jurafsky/slp3</a></li>
+        <li>Spring AI reference documentation: <a href="https://docs.spring.io/spring-ai/reference/">docs.spring.io/spring-ai/reference</a></li>
+        <li>Ollama: <a href="https://ollama.com">ollama.com</a></li>
+        <li>OpenAI API reference: <a href="https://platform.openai.com/docs/api-reference">platform.openai.com/docs/api-reference</a></li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="06-http-apis.html"><small>Previous chapter</small>6. HTTP APIs &amp; contracts</a>
+        <a class="next" href="08-numerics-tensors.html"><small>Next chapter</small>8. Numerics &amp; tensors</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

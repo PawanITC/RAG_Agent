@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>13. Lab, exercises &amp; quiz · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Lab 0 step by step in Python (FastAPI) and Java (Spring Boot + Spring AI), the outline exercises, graded exercises with acceptance criteria, the Definition of Done, a 12-question quiz and submission instructions.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html" aria-current="page">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 13</p>
+      <h1>13. Lab, exercises &amp; quiz</h1>
+      <p class="lead">Time to put the module together. The lab walks you through the 14 steps of Lab 0 in both tracks, from
+        an empty laptop to a tested, containerised, CI-verified service. The exercises then make you extend the system
+        contract-first, in both languages, with the same BDD discipline the reference code uses.</p>
+      <div class="meta">
+        <span class="badge">Lab ≈ 4 hours</span>
+        <span class="badge">Exercises ≈ 8-12 hours</span>
+        <span class="badge python">FastAPI · uv · pytest-bdd</span>
+        <span class="badge java">Spring Boot · Spring AI · Cucumber</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Build, run, test and containerise the Module 0 service in both languages.</li>
+          <li>Change behaviour contract-first: OpenAPI, then Gherkin, then code in both tracks.</li>
+          <li>Measure concurrency, retries and throughput instead of guessing.</li>
+          <li>Prove cross-language parity by running each BDD suite against the other language's container.</li>
+          <li>Ship work through a pull request with a green pipeline.</li>
+        </ul>
+      </section>
+
+      <div class="callout tip">
+        <strong>Before you start</strong>
+        <p>All commands assume you are in <code>modules/00-bootcamp/</code> unless a step says <code>python/</code> or <code>java/</code>.
+          Use the track toggle at the top to show only one language; the steps are the same in both tracks.</p>
+      </div>
+
+      <h2 id="lab">Lab 0 in 14 steps</h2>
+
+      <h3 id="step-1">Step 1 - Environment</h3>
+      <p>Install the toolchain and confirm versions. Pinned versions avoid "works on my machine" differences with CI.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>uv --version             # uv 0.14.0 (same as CI and the Dockerfile)
+uv python install 3.12
+cd python &amp;&amp; uv sync     # creates .venv from uv.lock (dev dependencies included)
+docker version &amp;&amp; docker compose version</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>java -version            # 21 (Temurin recommended)
+mvn -v                   # Maven 3.9+
+cd java &amp;&amp; mvn -B -q dependency:go-offline
+docker version &amp;&amp; docker compose version</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> every command prints a version; <code>uv sync</code> / <code>dependency:go-offline</code> finish without errors.</p>
+
+      <h3 id="step-2">Step 2 - Language essentials</h3>
+      <p>Read the domain model: immutable value objects, enums with wire values and typed errors
+        (<a href="03-python-essentials.html">chapter 3</a>, <a href="04-java-essentials.html">chapter 4</a>).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># python/src/bootcamp/domain/models.py (excerpt)
+class SimilarityMetric(StrEnum):
+    COSINE = "cosine"
+    DOT = "dot"
+    EUCLIDEAN = "euclidean"
+
+
+@dataclass(frozen=True, slots=True)
+class ConfidenceInterval:
+    mean: float
+    lower: float
+    upper: float
+    confidence: float
+    ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// java/src/main/java/com/ragcourse/bootcamp/domain/model/SimilarityMetric.java
+public enum SimilarityMetric {
+    COSINE,
+    DOT,
+    EUCLIDEAN;
+
+    public static SimilarityMetric fromWireValue(String value) {
+        return valueOf(value.toUpperCase(Locale.ROOT));
+    }
+
+    public String wireValue() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+}</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> you can explain why the domain packages import no framework code (run <code>grep -r fastapi src/bootcamp/domain</code> or <code>grep -r springframework src/main/java/com/ragcourse/bootcamp/domain</code>: no hits).</p>
+
+      <h3 id="step-3">Step 3 - Concurrency</h3>
+      <p>Run the batch and retry tests and read the services: a semaphore bounds in-flight requests; retries use full-jitter
+        exponential backoff (<a href="05-concurrency.html">chapter 5</a>).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python
+uv run pytest tests/unit/test_services.py tests/unit/test_retry.py -v</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>cd java
+mvn -B test -Dtest='BatchChatServiceTest,RetrierTest'</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> all tests pass; you can point to the line where the semaphore is acquired (<code>async with semaphore</code> / <code>permits.acquire()</code>).</p>
+
+      <h3 id="step-4">Step 4 - HTTP &amp; JSON</h3>
+      <p>Start a service and call it with <code>curl</code>; observe status codes, the <code>X-Request-ID</code> header and RFC 9457 problem details.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python &amp;&amp; uv run uvicorn bootcamp.main:create_app --factory --reload   # :8000
+curl -si localhost:8000/chat -H 'content-type: application/json' -d '{"message":"hi"}'
+curl -si localhost:8000/chat -H 'content-type: application/json' -d '{"message":""}'</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>cd java &amp;&amp; mvn spring-boot:run                                          # :8080
+curl -si localhost:8080/chat -H 'content-type: application/json' -d '{"message":"hi"}'
+curl -si localhost:8080/chat -H 'content-type: application/json' -d '{"message":""}'</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> <code>200</code> with <code>{"reply":"Echo: hi","provider":"fake",...}</code>, then <code>422</code> with <code>content-type: application/problem+json</code>; both responses carry <code>X-Request-ID</code>.</p>
+
+      <h3 id="step-5">Step 5 - Numerics</h3>
+      <p>Compute a bootstrap confidence interval (<a href="02-math-foundations.html">chapter 2</a>) and check reproducibility with a seed.</p>
+      <pre><code>curl -s localhost:8000/statistics/bootstrap-ci -H 'content-type: application/json' \
+  -d '{"values":[0.71,0.64,0.80,0.77,0.69,0.73],"confidence":0.95,"resamples":2000,"seed":42}'
+# repeat against :8080 - the mean matches exactly; the bounds are close but not identical (different RNGs)</code></pre>
+      <p class="expected"><strong>Expected result:</strong> <code>lower &lt;= mean &lt;= upper</code>; repeating with the same seed on the same service gives identical bounds.</p>
+
+      <h3 id="step-6">Step 6 - Testing (unit tests with fakes)</h3>
+      <p>Add one unit test of your own for the vector maths, e.g. "cosine of a vector with itself is 1".</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># python/tests/unit/test_vector_math.py - add:
+def test_cosine_of_a_vector_with_itself_is_one() -&gt; None:
+    assert similarity([3.0, 4.0], [3.0, 4.0], SimilarityMetric.COSINE) == pytest.approx(1.0)
+
+uv run pytest tests/unit/test_vector_math.py -q</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// java/src/test/java/com/ragcourse/bootcamp/domain/service/VectorMathTest.java - add:
+@Test
+void cosineOfAVectorWithItselfIsOne() {
+    assertThat(VectorMath.similarity(new double[] {3, 4}, new double[] {3, 4}, SimilarityMetric.COSINE))
+            .isCloseTo(1.0, within(1e-12));
+}
+
+mvn -B test -Dtest=VectorMathTest</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> your new test passes, and fails if you temporarily break <code>cosine</code> (try it - a test you never saw fail proves nothing).</p>
+
+      <h3 id="step-7">Step 7 - First LLM call</h3>
+      <p>Switch from the fake provider to a real model through the OpenAI-compatible adapter, using a local Ollama model
+        (<a href="07-llm-basics.html">chapter 7</a>).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker compose --profile local-llm up -d ollama
+docker compose exec ollama ollama pull llama3.2
+cd python
+BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_BASE_URL=http://localhost:11434/v1 \
+  uv run uvicorn bootcamp.main:create_app --factory
+curl -s localhost:8000/chat -H 'content-type: application/json' -d '{"message":"Define RAG in one sentence."}'</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>docker compose --profile local-llm up -d ollama
+docker compose exec ollama ollama pull llama3.2
+cd java
+BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_BASE_URL=http://localhost:11434/v1 mvn spring-boot:run
+curl -s localhost:8080/chat -H 'content-type: application/json' -d '{"message":"Define RAG in one sentence."}'</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> a real sentence with <code>"provider":"openai"</code> and <code>"model":"llama3.2"</code>; stopping Ollama makes the same call return <code>503</code>.</p>
+
+      <h3 id="step-8">Step 8 - Tensor basics</h3>
+      <p>Compare embeddings-like vectors with each metric and relate the results to the formulas in <a href="08-numerics-tensors.html">chapter 8</a>.</p>
+      <pre><code>for m in cosine dot euclidean; do
+  curl -s localhost:8000/vectors/similarity -H 'content-type: application/json' \
+    -d "{\"a\":[1,2,3],\"b\":[2,4,6],\"metric\":\"$m\"}"; echo
+done</code></pre>
+      <p class="expected"><strong>Expected result:</strong> cosine <code>1.0</code> (same direction), dot <code>28.0</code>, euclidean <code>3.7416...</code> (<code>sqrt(14)</code>); identical values from <code>:8080</code>.</p>
+
+      <h3 id="step-9">Step 9 - Service skeleton</h3>
+      <p>Trace one request through the layers: route/controller (api) → service (domain) → port → adapter (infrastructure),
+        wired in the composition root (<a href="09-architecture.html">chapter 9</a>).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>src/bootcamp/
+  api/routes/chat.py          HTTP: validation, status codes, SSE
+  domain/services.py          ChatService, BatchChatService (use cases)
+  domain/ports.py             LlmClient (Protocol)
+  infrastructure/llm/         fake.py, openai_compatible.py (adapters)
+  container.py, main.py       composition root: create_app(settings)
+  core/config.py              Settings (BOOTCAMP_* env vars)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>com/ragcourse/bootcamp/
+  api/ChatController.java             HTTP: validation, status codes, SSE
+  domain/service/ChatService.java     use cases (also BatchChatService)
+  domain/port/LlmClient.java          port (interface)
+  infrastructure/llm/                 FakeLlmClient, SpringAiLlmClient (adapters)
+  config/LlmConfiguration.java        composition root (also ServiceConfiguration)
+  config/BootcampProperties.java      bootcamp.* / BOOTCAMP_* settings</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> you can name the single file you would change to add a new LLM provider (a new adapter) and the single file that selects it (the composition root).</p>
+
+      <h3 id="step-10">Step 10 - Tests (the full pyramid)</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>cd python
+uv run ruff check . &amp;&amp; uv run ruff format --check . &amp;&amp; uv run mypy &amp;&amp; uv run pytest --cov</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>cd java
+mvn -B verify</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> Python: 84+ tests pass (plus yours) with coverage above the 85% gate; Java: 72+ tests including 17 Cucumber scenarios, <code>BUILD SUCCESS</code>.</p>
+
+      <h3 id="step-11">Step 11 - Dockerize</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker build -t bootcamp-python:local python/
+docker run --rm -d --name bp -p 8000:8000 --read-only --tmpfs /tmp bootcamp-python:local
+docker inspect --format '{{.State.Health.Status}}' bp     # wait for "healthy"
+docker exec bp id &amp;&amp; docker rm -f bp</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>docker build -t bootcamp-java:local java/
+docker run --rm -d --name bj -p 8080:8080 --read-only --tmpfs /tmp bootcamp-java:local
+docker inspect --format '{{.State.Health.Status}}' bj     # wait for "healthy"
+docker exec bj id &amp;&amp; docker rm -f bj</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> status <code>healthy</code>, <code>uid=10001(app)</code>; a second build after editing only source code reuses the dependency layers (<code>CACHED</code> in the build output).</p>
+
+      <h3 id="step-12">Step 12 - Compose and cross-language BDD</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>docker compose up --build --wait
+cd python
+BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd -p no:cacheprovider
+BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd -p no:cacheprovider</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>docker compose up --build --wait
+cd java
+BOOTCAMP_BASE_URL=http://localhost:8080 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
+BOOTCAMP_BASE_URL=http://localhost:8000 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> 17 scenarios pass in each of the four combinations; <code>docker compose ps</code> shows both services <code>(healthy)</code>.</p>
+
+      <h3 id="step-13">Step 13 - CI</h3>
+      <pre><code>git switch -c lab0/&lt;your-name&gt;
+git add -A &amp;&amp; git commit -m "lab0: add cosine self-similarity tests"
+git push -u origin lab0/&lt;your-name&gt;      # then open a pull request</code></pre>
+      <p class="expected"><strong>Expected result:</strong> the <code>module-00-bootcamp</code> workflow runs <code>python</code> and <code>java</code> in parallel, then
+        <code>acceptance</code>, all green; <code>publish</code> is skipped on a pull request (<a href="12-cicd-deploy.html">chapter 12</a>).</p>
+
+      <h3 id="step-14">Step 14 - Deploy</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># after merge to main, run the published image by its commit SHA
+docker run --rm -p 8000:8000 ghcr.io/&lt;owner&gt;/rag-course-bootcamp-python:&lt;git-sha&gt;
+# then deploy that image to one platform from chapter 12 (e.g. Cloud Run or App Runner)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code># after merge to main, run the published image by its commit SHA
+docker run --rm -p 8080:8080 ghcr.io/&lt;owner&gt;/rag-course-bootcamp-java:&lt;git-sha&gt;
+# then deploy that image to one platform from chapter 12 (note: PORT is honoured)</code></pre></div>
+      </div>
+      <p class="expected"><strong>Expected result:</strong> a public HTTPS URL whose <code>/health</code> returns <code>{"status":"UP",...}</code>, and the shared BDD suite passes against it with <code>BOOTCAMP_BASE_URL=&lt;that URL&gt;</code>.</p>
+
+      <h2 id="outline-exercises">Outline exercises</h2>
+      <p>These three exercises come straight from the course outline. They are client-side programs that exercise the running
+        services, so they live outside <code>src/</code> - create them in a <code>clients/</code> folder of each track.</p>
+
+      <h3 id="ex-a">A. Python async client: 100 prompts, bounded concurrency, retries</h3>
+      <p>Send 100 prompts to <code>POST /chat</code> with at most <em>k</em> in flight, retrying 503 responses with full-jitter backoff. Report
+        throughput (requests/second) and p50/p95 latency for k = 1, 4, 16.</p>
+      <pre><code># starter sketch (python/clients/load_chat.py - you create this file)
+import asyncio, random, time
+import httpx2
+
+async def send(client: httpx2.AsyncClient, sem: asyncio.Semaphore, msg: str) -&gt; float:
+    async with sem:
+        for attempt in range(1, 4):
+            start = time.perf_counter()
+            r = await client.post("/chat", json={"message": msg})
+            if r.status_code != 503:
+                r.raise_for_status()
+                return time.perf_counter() - start
+            await asyncio.sleep(random.uniform(0, 0.05 * 2 ** (attempt - 1)))
+        raise RuntimeError(f"gave up on {msg!r}")
+
+async def main(k: int) -&gt; None:
+    sem = asyncio.Semaphore(k)
+    async with httpx2.AsyncClient(base_url="http://localhost:8000", timeout=30) as client:
+        async with asyncio.TaskGroup() as tg:
+            tasks = [tg.create_task(send(client, sem, f"prompt {i}")) for i in range(100)]
+    ...  # compute throughput and percentiles from [t.result() for t in tasks]</code></pre>
+
+      <h3 id="ex-b">B. Java client: virtual threads and a Semaphore</h3>
+      <p>Implement the same client in Java using <code>java.net.http.HttpClient</code>,
+        <code>Executors.newVirtualThreadPerTaskExecutor()</code> and a <code>Semaphore</code>. Compare lines of code and throughput with exercise A
+        against <em>both</em> services and explain the results.</p>
+      <pre><code>// starter sketch (java/clients/LoadChat.java - you create this file; run with: java LoadChat.java)
+var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+var permits = new Semaphore(k);
+try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    List&lt;Future&lt;Duration&gt;&gt; futures = IntStream.range(0, 100)
+            .mapToObj(i -&gt; executor.submit(() -&gt; {
+                permits.acquire();
+                try {
+                    return sendWithRetry(http, "prompt " + i);   // retry on 503 with full jitter
+                } finally {
+                    permits.release();
+                }
+            }))
+            .toList();
+    ...  // collect latencies, compute throughput and percentiles
+}</code></pre>
+      <div class="callout theory">
+        <strong>What to expect</strong>
+        <p>With the fake provider the server does almost no work, so throughput is bounded by HTTP overhead and grows roughly
+          linearly with <em>k</em> until the server's worker pool or the client's connection pool saturates (Little's law:
+          L = λW, so throughput λ ≈ k / W). With a real model, latency W dominates and increasing <em>k</em> beyond the provider's rate
+          limit only produces 429/503 responses.</p>
+      </div>
+
+      <h3 id="ex-c">C. Cross-language: one file format, two producers, one validator</h3>
+      <p>Create <code>shared/data/prompts.jsonl</code> (one <code>{"id": ..., "message": ...}</code> object per line). Extend both clients to read it and
+        write <code>responses.jsonl</code> with exactly this schema per line:</p>
+      <pre><code>{"id": "p-001", "reply": "Echo: ...", "status": "ok", "attempts": 1, "latency_ms": 12.4, "track": "python"}</code></pre>
+      <p>Write one validator (a JSON Schema plus a small script, in either language) and run it on both outputs. The validator must
+        reject missing fields, wrong types and an <code>id</code> set that differs from the input.</p>
+
+      <h2 id="graded">Graded exercises</h2>
+      <p>Each exercise must be done in <strong>both tracks</strong>, contract-first, with a Gherkin scenario in
+        <code>shared/features/</code> that passes against both containers.</p>
+
+      <h3 id="g1">G1. Manhattan distance, end to end</h3>
+      <p><strong>Goal:</strong> add <code>manhattan</code> (L1 distance, <code>sum_i |a_i - b_i|</code>) to <code>POST /vectors/similarity</code>.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Start in <code>shared/openapi.yaml</code>: add <code>manhattan</code> to both <code>metric</code> enums.</li>
+          <li>Add an Examples row to <code>vector_similarity.feature</code>, e.g. <code>| 1,2 | 4,6 | manhattan | 7.0 |</code>. Watch it fail on both tracks first.</li>
+          <li>Python: <code>SimilarityMetric</code> in <code>domain/models.py</code> and a new <code>case</code> in <code>domain/vector_math.py</code>. Java: the enum and the <code>switch</code> in <code>VectorMath</code> (the compiler will tell you the switch is not exhaustive).</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> contract tests pass; unit tests cover the new metric including a negative-coordinate case;
+        the new example passes in all four cross-language combinations.</p>
+
+      <h3 id="g2">G2. Percentile-t or BCa bootstrap</h3>
+      <p><strong>Goal:</strong> add an optional <code>method</code> field (<code>percentile</code> default, plus <code>bca</code> or <code>percentile-t</code>) to
+        <code>POST /statistics/bootstrap-ci</code>.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>BCa needs a bias correction <code>z0 = Phi^-1(fraction of bootstrap means &lt; observed mean)</code> and an acceleration
+            <code>a</code> from the jackknife; percentile-t needs a standard error per resample (for the mean, <code>s / sqrt(n)</code>).</li>
+          <li>Keep the <code>MAX_WORK</code> limit (resamples × n ≤ 5,000,000); jackknife adds only n extra means.</li>
+          <li>Validate with a skewed sample (e.g. exponential data): BCa should shift the interval relative to the percentile method.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> omitting <code>method</code> gives exactly the old result for the same seed; unit tests check
+        coverage on simulated data (≈95% of 500 intervals contain the true mean, within a tolerance you justify); unknown methods return 422.</p>
+
+      <h3 id="g3">G3. Per-request timeout in batch chat</h3>
+      <p><strong>Goal:</strong> a slow item must not stall the batch. Add a per-item timeout (configured by a new <code>BOOTCAMP_*</code> setting
+        in both tracks and in the <code>x-bootcamp-env</code> anchor); a timed-out attempt counts as transient and is retried.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Python: wrap the call in <code>async with asyncio.timeout(...)</code> inside <code>process</code>, and map <code>TimeoutError</code> to <code>TransientLlmError</code>.</li>
+          <li>Java: virtual threads make blocking cheap; consider running the call in a <code>Future</code> and using <code>get(timeout, unit)</code>, cancelling on timeout.</li>
+          <li>Extend the fake provider with a <code>slow:</code> prefix so the behaviour is testable deterministically - in both tracks, documented in the feature's comment block.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> a scenario with one <code>slow:</code> message and one normal message finishes well below the
+        sum of their latencies, reports the slow one as <code>failed</code> after the configured attempts, and passes cross-language.</p>
+
+      <h3 id="g4">G4. <code>GET /version</code>, contract-first</h3>
+      <p><strong>Goal:</strong> return <code>{"service": ..., "version": ..., "git_sha": ...}</code>, with <code>git_sha</code> injected at build time.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Write the OpenAPI operation and a Gherkin scenario first; the contract tests on both tracks will fail until both routes exist.</li>
+          <li>Pass the SHA as a Docker build argument (<code>ARG GIT_SHA</code> → <code>ENV</code>) and set it in the workflow's <code>build-push-action</code> with <code>build-args</code>.</li>
+          <li>Default to <code>"unknown"</code> locally so tests stay deterministic.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> identical JSON shape from both services; the published image reports the commit it was built from.</p>
+
+      <h3 id="g5">G5. SSE error scenario in BDD</h3>
+      <p><strong>Goal:</strong> specify the in-band error path of <code>POST /chat/stream</code>: streaming a <code>fail:</code> message must return
+        status 200 with an <code>error</code> event whose data has a <code>detail</code> field, and no <code>done</code> event.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Reuse <code>When I stream the chat message "fail: boom"</code>; add new <code>Then</code> steps in both <code>chat_steps.py</code> and <code>ChatSteps.java</code>.</li>
+          <li>Parse event names as well as data: the Python service writes <code>event: error</code>, Spring writes <code>event:error</code>. Per the SSE spec, one optional space after the colon is ignored - your parser must accept both.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> the scenario passes in all four combinations; it fails if you remove the in-band error handling from either controller.</p>
+
+      <h3 id="g6">G6. Shrink the Java image</h3>
+      <p><strong>Goal:</strong> reduce <code>bootcamp-java:local</code> from 724 MB by at least 40% without losing the health check, non-root user or layered jar.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Run <code>jdeps --print-module-deps</code> on the extracted jars, build a runtime with <code>jlink --add-modules ... --strip-debug --no-header-files --no-man-pages</code>, and copy it into a slim base.</li>
+          <li>Without curl, implement the health check another way (e.g. a tiny Java probe class) - and justify the choice.</li>
+          <li>Measure with <code>docker images</code> and <code>docker history</code>; report start-up time before and after.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> size reduction documented; all BDD scenarios still pass against the new image in Compose; CI green.</p>
+
+      <h3 id="g7">G7. The <code>live_llm</code> path against Ollama</h3>
+      <p><strong>Goal:</strong> add tests that call a real model, excluded from the default run and executed explicitly.</p>
+      <details><summary>Hints</summary>
+        <ul>
+          <li>Python: the <code>live_llm</code> marker is already registered in <code>pyproject.toml</code>; exclude it by default (e.g. <code>-m "not live_llm"</code> in <code>addopts</code>) and run with <code>uv run pytest -m live_llm</code>.</li>
+          <li>Java: use a JUnit <code>@Tag("live-llm")</code> and configure Surefire's <code>excludedGroups</code>; enable with <code>-Dgroups=live-llm</code>.</li>
+          <li>Assert properties, not exact text: non-empty reply, provider <code>openai</code>, streaming yields more than one chunk, latency within a budget.</li>
+        </ul>
+      </details>
+      <p><strong>Acceptance criteria:</strong> default CI does not call any model; with Ollama running (<code>--profile local-llm</code>) the live tests pass in both tracks.</p>
+
+      <h2 id="dod">Definition of Done</h2>
+      <ul class="checklist">
+        <li>Python: <code>uv run ruff check . &amp;&amp; uv run mypy &amp;&amp; uv run pytest</code> passes, coverage ≥ 85%.</li>
+        <li>Java: <code>mvn verify</code> passes.</li>
+        <li>Every behaviour change has an OpenAPI change (if the API changed) and a Gherkin scenario in <code>shared/features/</code>.</li>
+        <li>Both BDD suites pass against both containers (four combinations).</li>
+        <li><code>docker compose up --build --wait</code> brings everything up healthy; containers run as uid 10001 with a read-only root filesystem.</li>
+        <li>No secrets in the repository or images; new settings use the <code>BOOTCAMP_</code> prefix in both tracks and in <code>compose.yaml</code>.</li>
+        <li>Domain code imports no framework packages.</li>
+        <li>The pull request's CI run is green.</li>
+      </ul>
+
+      <section class="check">
+        <h2 id="check">Quiz: 12 questions</h2>
+        <details><summary>1. Why does the cosine implementation clip its result to [-1, 1]?</summary>
+          <p>Floating-point rounding can make <code>a·b / (||a|| ||b||)</code> slightly exceed 1 in magnitude (e.g. 1.0000000000000002),
+            which would break callers such as <code>acos</code> and violate the mathematical range.</p></details>
+        <details><summary>2. In the percentile bootstrap, what are the interval bounds for confidence 0.95?</summary>
+          <p>The 2.5th and 97.5th percentiles of the bootstrap distribution of the mean (alpha = 0.05, alpha/2 at each tail).</p></details>
+        <details><summary>3. What does "full jitter" mean in the retry policy, and why use it?</summary>
+          <p>The delay for attempt n is drawn uniformly from <code>[0, min(max_delay, base * 2^(n-1))]</code>. Randomising the whole delay
+            de-synchronises clients so they do not retry in lock-step after an outage.</p></details>
+        <details><summary>4. Why does the batch endpoint return 200 even when one item failed?</summary>
+          <p>Partial failure is a normal outcome of a batch; each item carries its own <code>status</code>, <code>attempts</code> and <code>error</code>, so
+            one bad prompt does not discard the other results.</p></details>
+        <details><summary>5. Which status code does the service return when retries are exhausted, and which for a permanent provider error?</summary>
+          <p>503 (Service Unavailable) for transient errors and exhausted retries; 502 (Bad Gateway) for permanent upstream errors.</p></details>
+        <details><summary>6. Why can an SSE stream not report a provider failure with a 5xx status code?</summary>
+          <p>The 200 status and headers were sent with the first event; HTTP cannot change the status afterwards, so the error travels
+            in-band as an <code>error</code> event.</p></details>
+        <details><summary>7. What is the role of the composition root?</summary>
+          <p>It is the single place that chooses concrete adapters (fake or OpenAI-compatible) and wires them into domain services,
+            keeping the domain free of framework and vendor dependencies.</p></details>
+        <details><summary>8. How does one Gherkin file prove that two implementations are equivalent?</summary>
+          <p>Both step-definition suites execute the same scenarios, and with <code>BOOTCAMP_BASE_URL</code> each suite runs against both
+            running containers; passing all four combinations shows identical observable behaviour.</p></details>
+        <details><summary>9. Why do unit and API tests use a fake LLM?</summary>
+          <p>Real models are slow, cost money and are nondeterministic; a deterministic fake makes tests fast, free and repeatable.
+            Live-model tests are tagged and run separately.</p></details>
+        <details><summary>10. Why is <code>COPY pom.xml</code> / <code>COPY pyproject.toml uv.lock</code> done before <code>COPY src</code>?</summary>
+          <p>So the dependency layer is cached and reused when only source code changes; only the final layers are rebuilt.</p></details>
+        <details><summary>11. Name three container hardening measures used in Module 0.</summary>
+          <p>Non-root user (uid 10001), read-only root filesystem with tmpfs <code>/tmp</code>, <code>no-new-privileges</code>; also no secrets in
+            images and a <code>.dockerignore</code>.</p></details>
+        <details><summary>12. Why does the publish job tag images with the git SHA?</summary>
+          <p>The SHA is unique and immutable, so every deployment can be traced to its exact source and rolled back precisely;
+            <code>latest</code> moves on every push.</p></details>
+      </section>
+
+      <h2 id="submission">Submission</h2>
+      <ol>
+        <li>Create a branch <code>lab0/&lt;your-name&gt;</code> from <code>main</code>.</li>
+        <li>Commit the lab steps and graded exercises in small, focused commits.</li>
+        <li>Open a pull request; in its description list the exercises completed, the measurements from exercises A and B, and the
+          image sizes from G6 if attempted.</li>
+        <li>The pull request is reviewed only when the <code>module-00-bootcamp</code> workflow is green.</li>
+      </ol>
+
+      <h2 id="reading">Further reading</h2>
+      <ul>
+        <li>Bradley Efron and Robert Tibshirani, <em>An Introduction to the Bootstrap</em>, Chapman &amp; Hall, 1993 (BCa and bootstrap-t).</li>
+        <li>Brian Goetz et al., <em>Java Concurrency in Practice</em>, Addison-Wesley, 2006.</li>
+        <li>Python documentation, <code>asyncio</code> (TaskGroup, Semaphore, timeout) - <a href="https://docs.python.org/3/library/asyncio.html">docs.python.org</a>.</li>
+        <li>JEP 444: Virtual Threads - <a href="https://openjdk.org/jeps/444">openjdk.org/jeps/444</a>.</li>
+        <li>HTML Living Standard, Server-sent events - <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">html.spec.whatwg.org</a>.</li>
+        <li>RFC 9457, Problem Details for HTTP APIs - <a href="https://www.rfc-editor.org/rfc/rfc9457">rfc-editor.org</a>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="12-cicd-deploy.html"><small>Previous chapter</small>12. CI/CD &amp; deployment</a>
+        <a class="next" href="index.html"><small>Back to</small>Module overview</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. Mathematical foundations · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Linear algebra for embeddings, probability for language models, and statistics for experiments: cosine similarity, softmax, cross-entropy, the bootstrap, paired tests and effect sizes - in Python and Java.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}};</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html" aria-current="page">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 2</p>
+      <h1>2. Mathematical foundations</h1>
+      <p class="lead">Three bodies of mathematics run through the whole course. <strong>Linear algebra</strong>
+        explains how text becomes vectors and how semantic search ranks them. <strong>Probability</strong> explains
+        what a language model actually computes and how it is trained. <strong>Statistics</strong> tells us whether
+        an improvement we measured is real. This chapter builds each from first principles and connects it to code
+        you can run.</p>
+      <div class="meta">
+        <span class="badge">Reading ≈ 2.5 h</span>
+        <span class="badge">Prerequisites: high-school algebra, basic calculus</span>
+        <span class="badge python">NumPy</span>
+        <span class="badge java">plain double[]</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Compute dot products, norms, cosine similarity and Euclidean distance, and prove how they relate for unit vectors.</li>
+          <li>Interpret a matrix-vector product as a batch of dot products - the core of vector search.</li>
+          <li>Explain why high-dimensional geometry is counter-intuitive (concentration of distances) and why low-rank structure still makes embeddings useful.</li>
+          <li>Define expectation, variance, Bayes' rule, maximum likelihood and cross-entropy, and connect cross-entropy to LLM training loss and perplexity.</li>
+          <li>Derive the standard error of a mean, state the central limit theorem, and build a percentile bootstrap confidence interval step by step.</li>
+          <li>Choose a paired test, report an effect size, and correct for multiple comparisons.</li>
+        </ul>
+      </section>
+
+      <!-- ===================================================== LINEAR ALGEBRA -->
+      <h2 id="vectors">Vectors and vector spaces</h2>
+      <p>A vector \(\mathbf{a} \in \mathbb{R}^d\) is an ordered list of \(d\) real numbers
+        \((a_1, \dots, a_d)\). Geometrically it is an arrow from the origin; algebraically it is an element of a
+        <em>vector space</em> - a set closed under addition and scalar multiplication:
+        \(\mathbf{a} + \mathbf{b} \in \mathbb{R}^d\) and \(\lambda \mathbf{a} \in \mathbb{R}^d\).</p>
+      <p>Embedding models map a piece of text to a vector, typically with \(d\) between 384 and 4096. The model is
+        trained so that <em>directions</em> in this space carry meaning: texts that answer the same question point
+        in similar directions. Everything in retrieval - ranking, clustering, deduplication - reduces to comparing
+        such vectors.</p>
+
+      <h3 id="dot-product">The dot product: two definitions, one quantity</h3>
+      <p>Algebraically, the dot (inner) product is the sum of element-wise products:</p>
+      \[ \mathbf{a} \cdot \mathbf{b} \;=\; \sum_{i=1}^{d} a_i b_i . \]
+      <p>Geometrically, with \(\theta\) the angle between the two vectors,</p>
+      \[ \mathbf{a} \cdot \mathbf{b} \;=\; \lVert \mathbf{a} \rVert \, \lVert \mathbf{b} \rVert \cos\theta . \]
+      <div class="callout theory">
+        <strong>Why are the two definitions equal?</strong>
+        <p>Apply the law of cosines to the triangle with sides \(\mathbf{a}\), \(\mathbf{b}\) and
+          \(\mathbf{a}-\mathbf{b}\): \(\lVert\mathbf{a}-\mathbf{b}\rVert^2 = \lVert\mathbf{a}\rVert^2 +
+          \lVert\mathbf{b}\rVert^2 - 2\lVert\mathbf{a}\rVert\lVert\mathbf{b}\rVert\cos\theta\). Expanding the left
+          side algebraically gives \(\sum_i (a_i-b_i)^2 = \lVert\mathbf{a}\rVert^2 + \lVert\mathbf{b}\rVert^2 -
+          2\sum_i a_i b_i\). Comparing the two lines yields
+          \(\sum_i a_i b_i = \lVert\mathbf{a}\rVert\lVert\mathbf{b}\rVert\cos\theta\).</p>
+      </div>
+      <p>The dot product is <em>bilinear</em> (linear in each argument), symmetric, and
+        \(\mathbf{a}\cdot\mathbf{a} = \lVert\mathbf{a}\rVert^2 \ge 0\). It mixes two things: how aligned the
+        vectors are (\(\cos\theta\)) and how long they are. Whether that mixing is desirable depends on the model -
+        some retrievers are trained for dot product (length carries signal, e.g. confidence or document
+        "importance"), others for cosine.</p>
+
+      <h3 id="norms">Norms</h3>
+      <p>A norm measures length. The two you will use constantly:</p>
+      \[ \lVert \mathbf{a} \rVert_1 = \sum_i |a_i|, \qquad \lVert \mathbf{a} \rVert_2 = \sqrt{\textstyle\sum_i a_i^2} = \sqrt{\mathbf{a}\cdot\mathbf{a}} . \]
+      <p>Any norm satisfies positivity, homogeneity \(\lVert\lambda\mathbf{a}\rVert = |\lambda|\,\lVert\mathbf{a}\rVert\)
+        and the triangle inequality \(\lVert\mathbf{a}+\mathbf{b}\rVert \le \lVert\mathbf{a}\rVert + \lVert\mathbf{b}\rVert\).
+        The L2 norm is the Euclidean length; the L1 norm appears in sparse retrieval and regularisation (it
+        encourages zeros). <em>Normalising</em> a vector means dividing by its L2 norm:
+        \(\hat{\mathbf{a}} = \mathbf{a} / \lVert \mathbf{a} \rVert_2\), so \(\lVert\hat{\mathbf{a}}\rVert_2 = 1\).</p>
+
+      <h3 id="cosine">Cosine similarity</h3>
+      <p>Solving the geometric definition for \(\cos\theta\):</p>
+      \[ \operatorname{cos}(\mathbf{a}, \mathbf{b}) \;=\; \frac{\mathbf{a}\cdot\mathbf{b}}{\lVert\mathbf{a}\rVert_2\,\lVert\mathbf{b}\rVert_2} \;\in\; [-1, 1]. \]
+      <p>The range follows from the <strong>Cauchy-Schwarz inequality</strong>
+        \(|\mathbf{a}\cdot\mathbf{b}| \le \lVert\mathbf{a}\rVert\lVert\mathbf{b}\rVert\), with equality exactly when
+        one vector is a scalar multiple of the other. Cosine is <em>scale-invariant</em>:
+        \(\cos(\lambda\mathbf{a}, \mathbf{b}) = \cos(\mathbf{a},\mathbf{b})\) for \(\lambda &gt; 0\) - only direction
+        matters. It is <strong>undefined for the zero vector</strong> (division by zero), which is why our API
+        rejects it with HTTP 422 rather than returning <code>NaN</code>.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>\(\cos\theta\)</th><th>Angle</th><th>Meaning for embeddings</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>0°</td><td>Same direction - near-duplicates</td></tr>
+            <tr><td>0</td><td>90°</td><td>Orthogonal - unrelated (in an idealised space)</td></tr>
+            <tr><td>-1</td><td>180°</td><td>Opposite direction - rare in practice; most text embeddings occupy a narrow cone, so typical values lie in roughly [0, 1]</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="euclidean">Euclidean distance and its relation to cosine</h3>
+      \[ d(\mathbf{a},\mathbf{b}) = \lVert \mathbf{a} - \mathbf{b} \rVert_2 = \sqrt{\textstyle\sum_i (a_i - b_i)^2}. \]
+      <p>Distance is a <em>dissimilarity</em>: smaller means closer. Expanding the square,</p>
+      \[ \lVert\mathbf{a}-\mathbf{b}\rVert^2 = \lVert\mathbf{a}\rVert^2 + \lVert\mathbf{b}\rVert^2 - 2\,\mathbf{a}\cdot\mathbf{b}. \]
+      <p>For <strong>unit vectors</strong> (\(\lVert\mathbf{a}\rVert = \lVert\mathbf{b}\rVert = 1\)) this becomes</p>
+      \[ \lVert\hat{\mathbf{a}}-\hat{\mathbf{b}}\rVert^2 \;=\; 2 - 2\cos(\mathbf{a},\mathbf{b}). \]
+      <div class="callout tip">
+        <strong>Practical consequence</strong>
+        <p>After L2-normalisation, ranking by cosine, by dot product and by (negative) Euclidean distance gives the
+          <em>same order</em>, because each is a monotone function of the others. Vector databases exploit this:
+          normalise once at ingestion time and use the cheapest operation (dot product) at query time. Chapter 4
+          of the course (ANN search) relies on this identity.</p>
+      </div>
+
+      <h3 id="implementation">Implementation in both tracks</h3>
+      <p>The service's <code>POST /vectors/similarity</code> endpoint delegates to a pure domain function. Note the
+        identical validation rules - same dimension, finite numbers, no zero vector for cosine - and the
+        <strong>clip</strong> to \([-1,1]\): floating-point rounding can produce \(1.0000000000000002\) for two
+        parallel vectors (chapter <a href="08-numerics-tensors.html">8</a> explains why).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/vector_math.py</span>
+Vector = npt.NDArray[np.float64]
+
+
+<span class="k">def</span> <span class="f">_as_vector</span>(values: Sequence[float], name: str) -&gt; Vector:
+    vector = np.asarray(values, dtype=np.float64)
+    <span class="k">if</span> vector.ndim != 1 <span class="k">or</span> vector.size == 0:
+        <span class="k">raise</span> DomainValidationError(f<span class="s">"vector '{name}' must be a non-empty list of numbers"</span>)
+    <span class="k">if not</span> np.all(np.isfinite(vector)):
+        <span class="k">raise</span> DomainValidationError(f<span class="s">"vector '{name}' must contain only finite numbers"</span>)
+    <span class="k">return</span> vector
+
+
+<span class="k">def</span> <span class="f">similarity</span>(a: Sequence[float], b: Sequence[float], metric: SimilarityMetric) -&gt; float:
+    va, vb = _as_vector(a, <span class="s">"a"</span>), _as_vector(b, <span class="s">"b"</span>)
+    <span class="k">if</span> va.shape != vb.shape:
+        <span class="k">raise</span> DomainValidationError(
+            f<span class="s">"vectors must have the same dimension (got {va.size} and {vb.size})"</span>
+        )
+    <span class="k">match</span> metric:
+        <span class="k">case</span> SimilarityMetric.COSINE:
+            norm_a, norm_b = np.linalg.norm(va), np.linalg.norm(vb)
+            <span class="k">if</span> norm_a == 0.0 <span class="k">or</span> norm_b == 0.0:
+                <span class="k">raise</span> DomainValidationError(<span class="s">"cosine similarity is undefined for a zero vector"</span>)
+            <span class="c"># Clip: floating-point rounding can push the value slightly outside [-1, 1].</span>
+            <span class="k">return</span> float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))
+        <span class="k">case</span> SimilarityMetric.DOT:
+            <span class="k">return</span> float(np.dot(va, vb))
+        <span class="k">case</span> SimilarityMetric.EUCLIDEAN:
+            <span class="k">return</span> float(np.linalg.norm(va - vb))</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java</span>
+<span class="k">public static double</span> <span class="f">similarity</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b, SimilarityMetric metric) {
+    requireValid(a, <span class="s">"a"</span>);
+    requireValid(b, <span class="s">"b"</span>);
+    <span class="k">if</span> (a.length != b.length) {
+        <span class="k">throw new</span> DomainValidationException(
+                <span class="s">"vectors must have the same dimension (got %d and %d)"</span>.formatted(a.length, b.length));
+    }
+    <span class="k">return switch</span> (metric) {
+        <span class="k">case</span> COSINE -&gt; cosine(a, b);
+        <span class="k">case</span> DOT -&gt; dot(a, b);
+        <span class="k">case</span> EUCLIDEAN -&gt; euclidean(a, b);
+    };
+}
+
+<span class="k">static double</span> <span class="f">dot</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b) {
+    <span class="k">double</span> sum = 0.0;
+    <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; a.length; i++) {
+        sum += a[i] * b[i];
+    }
+    <span class="k">return</span> sum;
+}
+
+<span class="k">private static double</span> <span class="f">cosine</span>(<span class="k">double</span>[] a, <span class="k">double</span>[] b) {
+    <span class="k">double</span> normA = norm(a);
+    <span class="k">double</span> normB = norm(b);
+    <span class="k">if</span> (normA == 0.0 || normB == 0.0) {
+        <span class="k">throw new</span> DomainValidationException(<span class="s">"cosine similarity is undefined for a zero vector"</span>);
+    }
+    <span class="c">// Clip: floating-point rounding can push the value slightly outside [-1, 1].</span>
+    <span class="k">return</span> Math.max(-1.0, Math.min(1.0, dot(a, b) / (normA * normB)));
+}
+<span class="c">// ... euclidean(a, b) and requireValid(v, name) follow the same rules as Python</span></code></pre></div>
+      </div>
+      <p>Try it against either container:</p>
+      <pre><code>curl -s localhost:8000/vectors/similarity -H 'content-type: application/json' \
+     -d '{"a":[1,2,3],"b":[2,4,6],"metric":"cosine"}'
+# {"metric":"cosine","value":1.0}</code></pre>
+
+      <h2 id="matrices">Matrices: many dot products at once</h2>
+      <p>Stack \(n\) document embeddings as the rows of a matrix \(D \in \mathbb{R}^{n\times d}\). For a query
+        \(\mathbf{q}\in\mathbb{R}^d\), the matrix-vector product</p>
+      \[ \mathbf{s} = D\,\mathbf{q}, \qquad s_j = \mathbf{d}_j \cdot \mathbf{q} \]
+      <p>computes the score of <em>every</em> document in one operation. If rows and query are unit vectors,
+        \(\mathbf{s}\) is the vector of cosine similarities and "top-\(k\) retrieval" is simply the indices of the
+        \(k\) largest entries. A batch of \(m\) queries \(Q\in\mathbb{R}^{m\times d}\) gives
+        \(S = Q D^\top \in \mathbb{R}^{m \times n}\) - the attention scores inside a transformer are exactly this
+        computation (\(QK^\top\)).</p>
+      <div class="diagram">     D (n x d)            q (d)        s = D q (n)
+ [ d_1 ------------ ]     [ q_1 ]      [ d_1 . q ]   score of doc 1
+ [ d_2 ------------ ]  x  [ q_2 ]  =   [ d_2 . q ]   score of doc 2
+ [ ...              ]     [ ... ]      [   ...   ]
+ [ d_n ------------ ]     [ q_d ]      [ d_n . q ]   score of doc n
+ cost: n * d multiply-adds  -&gt;  why exact search is O(nd) and ANN indexes exist</div>
+      <p>Exact search costs \(O(nd)\) per query: for 100 million documents of dimension 1024 that is
+        \(10^{11}\) multiply-adds. Approximate nearest neighbour indexes (HNSW, IVF-PQ - Module 4) trade a small
+        loss of recall for orders of magnitude less work.</p>
+
+      <h3 id="projections">Projections</h3>
+      <p>The projection of \(\mathbf{a}\) onto the direction of \(\mathbf{b}\) is</p>
+      \[ \operatorname{proj}_{\mathbf{b}}\mathbf{a} = \frac{\mathbf{a}\cdot\mathbf{b}}{\mathbf{b}\cdot\mathbf{b}}\,\mathbf{b}, \]
+      <p>and \(\mathbf{a} - \operatorname{proj}_{\mathbf{b}}\mathbf{a}\) is orthogonal to \(\mathbf{b}\). This idea
+        - decompose a vector into "the part along a direction" and "everything else" - underlies Gram-Schmidt
+        orthogonalisation, least squares, principal component analysis, and debiasing techniques that remove an
+        unwanted direction from embeddings.</p>
+
+      <h3 id="svd">Low rank and the SVD (intuition)</h3>
+      <p>Every real matrix factors as \(D = U\Sigma V^\top\) (the <strong>singular value decomposition</strong>),
+        where \(U\) and \(V\) have orthonormal columns and \(\Sigma\) is diagonal with non-negative singular values
+        \(\sigma_1 \ge \sigma_2 \ge \dots\). Keeping only the top \(r\) singular values gives the best rank-\(r\)
+        approximation in the least-squares sense (Eckart-Young theorem). In practice the singular values of an
+        embedding matrix decay quickly: most of the signal lives in a lower-dimensional subspace. This is why
+        dimensionality reduction (PCA), Matryoshka embeddings and product quantization (Module 4) can compress
+        vectors aggressively with little loss in retrieval quality.</p>
+
+      <h3 id="high-dimensions">Why high-dimensional geometry is strange</h3>
+      <p>Our intuition comes from two and three dimensions and is wrong in 1000. Draw random vectors with
+        independent standard-normal components. Then:</p>
+      <ul>
+        <li><strong>Almost all pairs are nearly orthogonal.</strong> The cosine of two random vectors has mean 0 and
+          standard deviation about \(1/\sqrt{d}\); for \(d = 1024\) that is \(\approx 0.03\).</li>
+        <li><strong>Distances concentrate.</strong> The ratio between the farthest and nearest neighbour distance
+          tends to 1 as \(d\) grows (Beyer et al., 1999), so "nearest" becomes less meaningful for
+          <em>unstructured</em> data - the <em>curse of dimensionality</em>.</li>
+        <li><strong>Volume lives near the surface.</strong> The fraction of a unit ball's volume within distance
+          \(\epsilon\) of its boundary is \(1-(1-\epsilon)^d\), which approaches 1.</li>
+      </ul>
+      <div class="callout theory">
+        <strong>So why do embeddings work at all?</strong>
+        <p>Because real embeddings are not random. Training concentrates meaning on a low-dimensional, highly
+          structured manifold inside \(\mathbb{R}^d\); the many dimensions give the model room to separate many
+          concepts, while the low intrinsic dimension keeps neighbourhoods meaningful. A side effect, called
+          <em>anisotropy</em>, is that embeddings often occupy a narrow cone, so raw cosine values are compressed
+          (e.g. unrelated texts at 0.6, related at 0.8). Only the <em>ranking</em> is reliable, not the absolute
+          number - never hard-code a universal similarity threshold.</p>
+      </div>
+
+      <!-- ===================================================== PROBABILITY -->
+      <h2 id="probability">Probability for language models</h2>
+      <h3 id="random-variables">Random variables, expectation, variance</h3>
+      <p>A random variable \(X\) assigns a number to each outcome of a random experiment. Its
+        <strong>expectation</strong> is the probability-weighted average and its <strong>variance</strong> the
+        expected squared deviation:</p>
+      \[ \mathbb{E}[X] = \sum_x x\,P(X{=}x), \qquad \operatorname{Var}(X) = \mathbb{E}\big[(X-\mathbb{E}X)^2\big] = \mathbb{E}[X^2] - (\mathbb{E}X)^2 . \]
+      <p>Two properties do most of the work in experiment analysis: expectation is linear,
+        \(\mathbb{E}[aX+bY] = a\,\mathbb{E}X + b\,\mathbb{E}Y\) (always), and for <em>independent</em> variables
+        variances add, \(\operatorname{Var}(X+Y) = \operatorname{Var}X + \operatorname{Var}Y\). For dependent ones
+        \(\operatorname{Var}(X-Y) = \operatorname{Var}X + \operatorname{Var}Y - 2\operatorname{Cov}(X,Y)\) - the reason
+        <em>paired</em> comparisons (below) are so much more sensitive.</p>
+      <p>Distributions you will meet: <strong>Bernoulli</strong> (a single right/wrong answer, mean \(p\), variance
+        \(p(1-p)\)); <strong>binomial</strong> (number correct out of \(n\)); <strong>categorical</strong> (the next
+        token out of a vocabulary of \(V\) tokens); <strong>normal</strong> (the limiting distribution of averages).</p>
+
+      <h3 id="bayes">Bayes' rule</h3>
+      \[ P(H \mid E) = \frac{P(E \mid H)\,P(H)}{P(E)} . \]
+      <p>Bayes' rule turns "how likely is the evidence if the hypothesis is true" into "how likely is the hypothesis
+        given the evidence". It explains the base-rate fallacy that plagues evaluation: an LLM judge with 95%
+        accuracy that flags hallucinations will still produce mostly false alarms if only 2% of answers actually
+        hallucinate. Retrieval-augmented generation itself is often written probabilistically as marginalising over
+        retrieved documents: \(p(y\mid x) = \sum_{z} p(z\mid x)\,p(y\mid x,z)\) (Lewis et al., 2020).</p>
+
+      <h3 id="mle">Maximum likelihood and cross-entropy</h3>
+      <p>A language model with parameters \(\theta\) assigns a probability to each next token. Given a training
+        sequence \(w_1,\dots,w_T\), the <strong>likelihood</strong> is
+        \(\prod_t p_\theta(w_t\mid w_{\lt t})\). Maximising it is equivalent to minimising the average negative
+        log-likelihood:</p>
+      \[ \mathcal{L}(\theta) = -\frac{1}{T}\sum_{t=1}^{T} \log p_\theta(w_t \mid w_{\lt t}) . \]
+      <p>This is exactly the <strong>cross-entropy</strong> between the data distribution and the model, and it is
+        the loss used to pre-train every LLM. Its exponential is <strong>perplexity</strong>,
+        \(\operatorname{PPL} = e^{\mathcal{L}}\) - intuitively, the effective number of tokens the model is
+        "choosing between" at each step.</p>
+
+      <h3 id="softmax">Softmax and temperature</h3>
+      <p>The network outputs one real-valued <em>logit</em> \(z_i\) per vocabulary token. Softmax turns logits
+        into a probability distribution; temperature \(T\) rescales them first:</p>
+      \[ p_i = \frac{e^{z_i/T}}{\sum_{j} e^{z_j/T}} . \]
+      <p>\(T \to 0\) approaches greedy decoding (all mass on the largest logit); \(T = 1\) is the trained
+        distribution; \(T &gt; 1\) flattens it. Softmax is invariant to adding a constant to every logit, which is
+        why implementations subtract \(\max_j z_j\) before exponentiating to avoid overflow - a numerical trick
+        covered in chapter <a href="08-numerics-tensors.html">8</a>. The same softmax over similarity scores is
+        the InfoNCE loss used to train embedding models (Module 2).</p>
+
+      <!-- ===================================================== STATISTICS -->
+      <h2 id="statistics">Statistics for experiments</h2>
+      <p>Every lab in this course ends with a claim such as "hybrid retrieval improves nDCG@10 from 0.41 to 0.44".
+        Statistics answers the only question that matters: <em>would that difference survive a different sample of
+        queries?</em></p>
+
+      <h3 id="sampling">Sampling distributions and standard error</h3>
+      <p>Your evaluation set is a sample of \(n\) queries from a much larger population of queries users might ask.
+        The sample mean \(\bar{x} = \frac1n\sum_i x_i\) is itself a random variable: a different sample gives a
+        different value. Its spread is the <strong>standard error</strong>:</p>
+      \[ \operatorname{SE}(\bar{x}) = \frac{\sigma}{\sqrt{n}} \approx \frac{s}{\sqrt{n}}, \qquad s^2 = \frac{1}{n-1}\sum_i (x_i - \bar{x})^2 . \]
+      <p>The \(\sqrt{n}\) is sobering: to halve the uncertainty you need <em>four times</em> as many test queries.</p>
+
+      <h3 id="clt">The central limit theorem</h3>
+      <p>For independent observations with finite variance, the distribution of \(\bar{x}\) approaches a normal
+        distribution \(\mathcal{N}(\mu, \sigma^2/n)\) as \(n\) grows - whatever the shape of the original data. This
+        justifies the classic 95% interval \(\bar{x} \pm 1.96\,\operatorname{SE}\). But "large \(n\)" can be large
+        indeed for skewed metrics (reciprocal rank, latency), and many evaluation metrics are bounded, discrete or
+        heavily skewed. When you are unsure the normal approximation holds, use the bootstrap.</p>
+
+      <h3 id="confidence-intervals">What a confidence interval means</h3>
+      <div class="callout warning">
+        <strong>A common misreading</strong>
+        <p>A 95% confidence interval does <em>not</em> mean "the true value lies in this interval with probability
+          0.95". It means: if we repeated the whole procedure on many new samples, 95% of the intervals constructed
+          would contain the true value. The randomness is in the interval, not in the parameter.</p>
+      </div>
+
+      <h3 id="bootstrap">The percentile bootstrap, step by step</h3>
+      <p>Efron's bootstrap (1979) replaces analytic formulas with computation. The key idea: the sample is our best
+        estimate of the population, so we simulate "drawing new samples" by <strong>resampling the sample with
+        replacement</strong>.</p>
+      <ol class="steps">
+        <li><strong>Resample.</strong> Draw \(B\) bootstrap samples \(x^{*(1)},\dots,x^{*(B)}\), each of size \(n\),
+          by picking \(n\) indices uniformly <em>with replacement</em> from \(\{1,\dots,n\}\).</li>
+        <li><strong>Recompute the statistic.</strong> For each resample compute the mean
+          \(\bar{x}^{*(b)}\). These \(B\) values approximate the sampling distribution of \(\bar{x}\).</li>
+        <li><strong>Take percentiles.</strong> With \(\alpha = 1 - \text{confidence}\), the interval is
+          \(\big[\,q_{\alpha/2},\; q_{1-\alpha/2}\,\big]\) of the bootstrap means. For 95%, the 2.5th and 97.5th
+          percentiles.</li>
+      </ol>
+      <p>Two edge cases make good tests, and both appear in <code>shared/features/bootstrap_ci.feature</code>:
+        constant data gives a zero-width interval (every resample has the same mean), and a single observation
+        cannot be resampled meaningfully, so it is rejected. With \(B = 2000\) the Monte-Carlo error of the
+        endpoints is usually negligible compared with the sampling uncertainty itself.</p>
+
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/statistics.py  (validation abridged)</span>
+MAX_WORK = 5_000_000  <span class="c"># upper bound on resamples * n, to keep requests cheap</span>
+
+
+<span class="k">def</span> <span class="f">bootstrap_confidence_interval</span>(
+    values: Sequence[float],
+    confidence: float = 0.95,
+    resamples: int = 2000,
+    seed: int | None = None,
+) -&gt; ConfidenceInterval:
+    data = np.asarray(values, dtype=np.float64)
+    <span class="k">if</span> data.ndim != 1 <span class="k">or</span> data.size &lt; 2:
+        <span class="k">raise</span> DomainValidationError(<span class="s">"at least two values are required"</span>)
+    <span class="c"># ... finite values, 0 &lt; confidence &lt; 1, resamples &gt;= 100, resamples * n &lt;= MAX_WORK</span>
+
+    rng = np.random.default_rng(seed)
+    indices = rng.integers(0, data.size, size=(resamples, data.size))   <span class="c"># step 1, vectorised</span>
+    means = data[indices].mean(axis=1)                                   <span class="c"># step 2</span>
+
+    alpha = 1.0 - confidence
+    lower, upper = np.percentile(means, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])  <span class="c"># step 3</span>
+    <span class="k">return</span> ConfidenceInterval(
+        mean=float(data.mean()),
+        lower=float(lower),
+        upper=float(upper),
+        confidence=confidence,
+        resamples=resamples,
+    )</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/src/main/java/com/ragcourse/bootcamp/domain/service/BootstrapStatistics.java (validation abridged)</span>
+<span class="k">public static</span> ConfidenceInterval <span class="f">confidenceInterval</span>(<span class="k">double</span>[] values, <span class="k">double</span> confidence, <span class="k">int</span> resamples, Long seed) {
+    <span class="k">if</span> (values == <span class="k">null</span> || values.length &lt; 2) {
+        <span class="k">throw new</span> DomainValidationException(<span class="s">"at least two values are required"</span>);
+    }
+    <span class="c">// ... finite values, 0 &lt; confidence &lt; 1, resamples &gt;= 100, resamples * n &lt;= MAX_WORK</span>
+
+    RandomGenerator random = seed == <span class="k">null</span> ? <span class="k">new</span> SplittableRandom() : <span class="k">new</span> SplittableRandom(seed);
+    <span class="k">int</span> n = values.length;
+    <span class="k">double</span>[] means = <span class="k">new double</span>[resamples];
+    <span class="k">for</span> (<span class="k">int</span> r = 0; r &lt; resamples; r++) {          <span class="c">// steps 1 and 2, explicit loops</span>
+        <span class="k">double</span> sum = 0.0;
+        <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; n; i++) {
+            sum += values[random.nextInt(n)];
+        }
+        means[r] = sum / n;
+    }
+    Arrays.sort(means);
+
+    <span class="k">double</span> alpha = 1.0 - confidence;                   <span class="c">// step 3</span>
+    <span class="k">double</span> lower = percentile(means, 100.0 * alpha / 2.0);
+    <span class="k">double</span> upper = percentile(means, 100.0 * (1.0 - alpha / 2.0));
+    <span class="k">return new</span> ConfidenceInterval(Arrays.stream(values).average().orElseThrow(), lower, upper, confidence, resamples);
+}
+
+<span class="c">/** Linear interpolation between closest ranks - the same default as NumPy's {@code percentile}. */</span>
+<span class="k">static double</span> <span class="f">percentile</span>(<span class="k">double</span>[] sorted, <span class="k">double</span> percent) {
+    <span class="k">double</span> rank = percent / 100.0 * (sorted.length - 1);
+    <span class="k">int</span> lo = (<span class="k">int</span>) Math.floor(rank);
+    <span class="k">int</span> hi = (<span class="k">int</span>) Math.ceil(rank);
+    <span class="k">double</span> fraction = rank - lo;
+    <span class="k">return</span> sorted[lo] + fraction * (sorted[hi] - sorted[lo]);
+}</code></pre></div>
+      </div>
+
+      <h4 id="percentile-definition">Why the two percentile implementations agree</h4>
+      <p>"The 2.5th percentile" is not uniquely defined for a finite sample; Hyndman and Fan (1996) list nine
+        conventions. NumPy's default (<code>method="linear"</code>, their definition 7) places the \(p\)-th percentile
+        at fractional rank \(h = \frac{p}{100}(B-1)\) of the sorted values (0-based) and interpolates linearly:</p>
+      \[ q_p = x_{(\lfloor h \rfloor)} + \big(h - \lfloor h \rfloor\big)\,\big(x_{(\lceil h \rceil)} - x_{(\lfloor h \rfloor)}\big). \]
+      <p>The Java <code>percentile()</code> method implements exactly this formula, and
+        <code>BootstrapStatisticsTest.percentileInterpolatesLinearlyLikeNumPy</code> pins it down: for
+        \([1,2,3,4]\) it must return 1.75 at the 25th percentile, as <code>np.percentile([1,2,3,4], 25)</code> does.
+        Without such a test, the two tracks could silently disagree at the third decimal place.</p>
+      <div class="callout theory">
+        <strong>Same algorithm, different numbers - and that is correct</strong>
+        <p>Python uses NumPy's PCG64 generator, Java uses <code>SplittableRandom</code>. With the same seed they draw
+          <em>different</em> resamples, so the endpoints differ slightly between tracks. That is why the shared BDD
+          scenarios assert <em>properties</em> (the interval contains the mean and lies within the data range;
+          constant data gives zero width) rather than exact endpoints, while each track's unit tests check
+          determinism for a fixed seed within that track. Distinguishing "implementation detail" from "contract" is
+          a core skill in this course.</p>
+      </div>
+      <pre><code>curl -s localhost:8080/statistics/bootstrap-ci -H 'content-type: application/json' \
+     -d '{"values":[0.62,0.71,0.58,0.66,0.74,0.69,0.61,0.70],"confidence":0.95,"seed":7}'
+# {"mean":0.66375,"lower":...,"upper":...,"confidence":0.95,"resamples":2000}</code></pre>
+
+      <h3 id="paired-tests">Comparing two systems: paired tests</h3>
+      <p>Suppose systems A and B are evaluated on the <em>same</em> \(n\) queries, producing scores \(a_i\) and
+        \(b_i\). Some queries are hard for both systems and some easy, so \(a_i\) and \(b_i\) are strongly
+        correlated. Analyse the <strong>per-query differences</strong> \(\delta_i = b_i - a_i\), not the two means
+        separately: since \(\operatorname{Var}(\delta) = \operatorname{Var}(a) + \operatorname{Var}(b) - 2\operatorname{Cov}(a,b)\),
+        positive correlation shrinks the variance and makes the test far more powerful.</p>
+      <ul>
+        <li><strong>Paired t-test:</strong> \(t = \bar{\delta} / (s_\delta/\sqrt{n})\), compared with a
+          \(t_{n-1}\) distribution. Assumes approximately normal differences.</li>
+        <li><strong>Paired bootstrap:</strong> resample <em>query indices</em> with replacement, recompute
+          \(\bar{\delta}^*\), and take its percentile interval. If the interval excludes 0, the difference is
+          significant at that level.</li>
+        <li><strong>Permutation (randomization) test:</strong> under the null hypothesis "A and B are
+          interchangeable", the sign of each \(\delta_i\) is arbitrary. Flip signs at random many times, recompute
+          \(\bar{\delta}\), and report the fraction of flips at least as extreme as the observed value as the
+          p-value. Assumption-light and widely recommended for IR evaluation (Smucker et al., 2007).</li>
+      </ul>
+
+      <h3 id="effect-sizes">Effect sizes: significant is not the same as important</h3>
+      <p>With enough queries even a 0.001 improvement becomes "statistically significant". Always report the
+        <strong>size</strong> of the effect with its interval: the absolute difference (e.g. +0.031 nDCG@10, 95% CI
+        [0.012, 0.050]) and, when comparing across metrics, a standardised effect such as Cohen's
+        \(d_z = \bar{\delta}/s_\delta\) for paired data. Decide in advance what difference would matter to users or
+        to cost.</p>
+
+      <h3 id="multiple-comparisons">Multiple comparisons</h3>
+      <p>Testing 20 configurations at \(\alpha = 0.05\) yields on average one "significant" result even when none is
+        better. The probability of at least one false positive across \(m\) independent tests is
+        \(1-(1-\alpha)^m\) (64% for \(m=20\)). Corrections:</p>
+      <ul>
+        <li><strong>Bonferroni:</strong> test each at \(\alpha/m\). Simple, conservative.</li>
+        <li><strong>Holm:</strong> step-down version of Bonferroni; uniformly more powerful, still controls the family-wise error.</li>
+        <li><strong>Benjamini-Hochberg:</strong> controls the <em>false discovery rate</em>; appropriate for large exploratory ablations.</li>
+      </ul>
+      <p>Better still: fix a primary hypothesis before running the experiment, and treat the rest as exploratory.</p>
+
+      <h3 id="error-bars">Why "no metric without an error bar"</h3>
+      <div class="callout danger">
+        <strong>A real-world failure pattern</strong>
+        <p>A team evaluates on 50 questions, sees accuracy go from 0.62 to 0.68 and ships the change. With \(n=50\) the
+          standard error of an accuracy near 0.65 is \(\sqrt{0.65\cdot0.35/50} \approx 0.067\) - the "improvement"
+          is smaller than one standard error and well within noise. Reporting a confidence interval, and a paired
+          test on the same questions, would have shown that immediately. Every lab report in this course must
+          contain intervals for its headline numbers (Miller, 2024).</p>
+      </div>
+
+      <section class="summary">
+        <h2>Summary</h2>
+        <ul>
+          <li>Cosine = dot product of normalised vectors; for unit vectors \(\lVert a-b\rVert^2 = 2-2\cos\), so all three metrics rank identically.</li>
+          <li>Search over a corpus is a matrix-vector product; its \(O(nd)\) cost motivates approximate indexes.</li>
+          <li>LLMs are trained by minimising cross-entropy; perplexity is its exponential; softmax with temperature turns logits into probabilities.</li>
+          <li>Uncertainty shrinks with \(\sqrt{n}\); the bootstrap estimates it by resampling; compare systems with paired tests and report effect sizes.</li>
+        </ul>
+      </section>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Prove that cosine similarity lies in [-1, 1]. When is it exactly 1?</summary>
+          <p>By Cauchy-Schwarz, \(|\mathbf a\cdot\mathbf b| \le \lVert\mathbf a\rVert\lVert\mathbf b\rVert\); dividing
+            by the (non-zero) product of norms gives \(|\cos| \le 1\). Equality holds iff \(\mathbf b = \lambda\mathbf a\);
+            it is +1 when \(\lambda &gt; 0\) (same direction), e.g. [1,2,3] and [2,4,6].</p></details>
+        <details><summary>Two unit vectors have cosine 0.8. What is their Euclidean distance?</summary>
+          <p>\(\sqrt{2 - 2\cdot 0.8} = \sqrt{0.4} \approx 0.632\).</p></details>
+        <details><summary>Why does the API reject a zero vector for cosine but accept it for dot product and Euclidean distance?</summary>
+          <p>Cosine divides by the norms, which is undefined when a norm is 0. Dot product (0) and distance are
+            well defined for the zero vector. Returning NaN would silently poison downstream rankings, so the
+            domain raises a validation error mapped to HTTP 422.</p></details>
+        <details><summary>A model has an average next-token cross-entropy of 2.0 nats. What is its perplexity, and what does it mean?</summary>
+          <p>\(e^{2} \approx 7.39\): on average the model is as uncertain as if choosing uniformly among about
+            7.4 tokens at each step.</p></details>
+        <details><summary>You double your evaluation set from 200 to 400 queries. By what factor does the standard error of the mean shrink?</summary>
+          <p>By \(\sqrt{2} \approx 1.41\) (about 29% smaller), not by 2.</p></details>
+        <details><summary>Why are the Python and Java bootstrap endpoints different for the same seed, and why is that acceptable?</summary>
+          <p>They use different pseudo-random generators (PCG64 vs SplittableRandom), so they draw different
+            resamples. The contract specifies properties of the interval, not bit-exact endpoints; each
+            implementation is deterministic for its own seed, which is tested per track.</p></details>
+        <details><summary>Systems A and B are evaluated on the same queries. Why is a paired test more powerful than comparing two independent means?</summary>
+          <p>Per-query scores of the two systems are positively correlated (hard queries are hard for both).
+            \(\operatorname{Var}(b-a) = \operatorname{Var}a + \operatorname{Var}b - 2\operatorname{Cov}(a,b)\), so the
+            covariance term removes shared query difficulty and the difference is estimated with less noise.</p></details>
+        <details><summary>You test 10 retrieval variants against a baseline at alpha = 0.05 and one is significant (p = 0.03). What should you conclude?</summary>
+          <p>Not much: with 10 tests the chance of at least one false positive is about 40%. With a Bonferroni
+            threshold of 0.005 (or Holm), p = 0.03 is not significant. Treat it as a hypothesis to confirm on fresh
+            data.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Gilbert Strang - <em>Introduction to Linear Algebra</em> (Wellesley-Cambridge Press), chapters 1-7.</li>
+        <li>Marc Peter Deisenroth, A. Aldo Faisal, Cheng Soon Ong - <em><a href="https://mml-book.github.io/">Mathematics for Machine Learning</a></em> (Cambridge University Press, 2020).</li>
+        <li>Bradley Efron, Robert Tibshirani - <em>An Introduction to the Bootstrap</em> (Chapman &amp; Hall, 1993).</li>
+        <li>Rob J. Hyndman, Yanan Fan - "Sample Quantiles in Statistical Packages", <em>The American Statistician</em>, 1996.</li>
+        <li>Kevin Beyer et al. - "When Is 'Nearest Neighbor' Meaningful?", ICDT 1999.</li>
+        <li>Mark D. Smucker, James Allan, Ben Carterette - "A Comparison of Statistical Significance Tests for Information Retrieval Evaluation", CIKM 2007.</li>
+        <li>Evan Miller - "Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations", arXiv 2024.</li>
+        <li>Patrick Lewis et al. - "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", NeurIPS 2020.</li>
+        <li><a href="https://numpy.org/doc/stable/reference/generated/numpy.percentile.html">NumPy documentation - numpy.percentile</a>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="01-orientation.html"><small>Previous</small>1. Orientation &amp; architecture</a>
+        <a class="next" href="03-python-essentials.html"><small>Next chapter</small>3. Modern Python essentials</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

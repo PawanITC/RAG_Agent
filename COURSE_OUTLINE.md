@@ -4,6 +4,7 @@
 > **Course code (suggested):** CS-7xx · **Level:** Advanced graduate / professional research
 > **Duration:** 16 weeks (≈ 3 h lecture + 3 h lab per week) · **Format:** Lectures, paper seminars, labs, research project
 > **Languages:** Every concept is taught and implemented in **both Python and Java**
+> **Engineering stack:** Python → **FastAPI** · Java → **Spring Boot + Spring AI** · every lab is **Dockerized, deployable, and tested from day one**
 
 ---
 
@@ -14,17 +15,18 @@
 3. [Learning Outcomes](#3-learning-outcomes)
 4. [Course Structure at a Glance](#4-course-structure-at-a-glance)
 5. [Dual-Language Approach: Python & Java](#5-dual-language-approach-python--java)
-6. [Module 0 — Language & Tooling Bootcamp](#module-0--language--tooling-bootcamp)
-7. [Part I — Foundations](#part-i--foundations)
-8. [Part II — Retrieval-Augmented Generation](#part-ii--retrieval-augmented-generation)
-9. [Part III — AI Agents](#part-iii--ai-agents)
-10. [Part IV — Rigor, Safety & Production](#part-iv--rigor-safety--production)
-11. [Capstone Research Project](#capstone-research-project)
-12. [Assessment & Grading](#assessment--grading)
-13. [16-Week Schedule](#16-week-schedule)
-14. [Core Textbooks & Reference Material](#core-textbooks--reference-material)
-15. [Lab Environment & Tooling](#lab-environment--tooling)
-16. [Course Policies](#course-policies)
+6. [Engineering Standard: Dockerized, Deployable, Testable from Day One](#6-engineering-standard-dockerized-deployable-testable-from-day-one)
+7. [Module 0 — Language & Tooling Bootcamp](#module-0--language--tooling-bootcamp)
+8. [Part I — Foundations](#part-i--foundations)
+9. [Part II — Retrieval-Augmented Generation](#part-ii--retrieval-augmented-generation)
+10. [Part III — AI Agents](#part-iii--ai-agents)
+11. [Part IV — Rigor, Safety & Production](#part-iv--rigor-safety--production)
+12. [Capstone Research Project](#capstone-research-project)
+13. [Assessment & Grading](#assessment--grading)
+14. [16-Week Schedule](#16-week-schedule)
+15. [Core Textbooks & Reference Material](#core-textbooks--reference-material)
+16. [Lab Environment & Tooling](#lab-environment--tooling)
+17. [Course Policies](#course-policies)
 
 ---
 
@@ -53,6 +55,8 @@ evaluations, and conduct an original research project of publishable quality.
 5. *Two ecosystems, one science* — every algorithm is implemented in Python (the research
    ecosystem) and Java (the enterprise ecosystem), so students understand the concept
    independently of any one language or library.
+6. *Ship from day one* — every piece of code, in both languages, is a Dockerized service
+   (FastAPI or Spring Boot) with automated tests and a deploy pipeline from the first week.
 
 ---
 
@@ -162,26 +166,90 @@ track + Java track) · Exercises (Python, Java, cross-language) · Discussion qu
 | Vector search | FAISS, hnswlib | Lucene HNSW (KnnFloatVectorField), JVector |
 | Vector databases | Qdrant, Weaviate, Milvus, pgvector clients | Qdrant, Weaviate, Milvus Java clients; pgvector via JDBC |
 | Document parsing | PyMuPDF, pdfplumber, unstructured, Docling | Apache Tika, Apache PDFBox, Tabula-java, Tess4J (OCR) |
-| LLM APIs | Official vendor Python SDKs, httpx | Official vendor Java SDKs, java.net.http.HttpClient + Jackson |
+| LLM APIs | Official vendor Python SDKs, httpx2 (httpx successor) | **Spring AI** `ChatClient` (default); `java.net.http.HttpClient` + Jackson for from-scratch steps |
 | Structured output / schemas | Pydantic | Records + Jackson + JSON-Schema generators (e.g., victools) |
-| LLM / RAG frameworks | LlamaIndex, LangChain, DSPy, Haystack | LangChain4j, Spring AI |
-| Agent frameworks | LangGraph, AutoGen, vendor agent SDKs | LangChain4j agentic workflows, Spring AI, Google ADK for Java |
-| MCP | MCP Python SDK | MCP Java SDK, Spring AI MCP starters |
+| LLM / RAG frameworks | LlamaIndex, LangChain, DSPy, Haystack (used inside the FastAPI app) | **Spring AI** (default: `ChatClient`, `EmbeddingModel`, `VectorStore`, advisors, modular RAG); LangChain4j as an optional comparison |
+| Agent frameworks | LangGraph, AutoGen, vendor agent SDKs | **Spring AI** (tool calling, chat memory, advisors, MCP); LangChain4j agentic workflows and Google ADK for Java as optional comparisons |
+| MCP | MCP Python SDK (mounted in the FastAPI app) | **Spring AI MCP** server/client starters (built on the MCP Java SDK) |
 | Concurrency | asyncio | Virtual threads, CompletableFuture, structured concurrency (preview) |
 | Graphs | networkx, igraph, graspologic | JGraphT, Neo4j Java driver (+ Graph Data Science) |
-| Testing | pytest, hypothesis | JUnit 5, AssertJ, jqwik, Testcontainers |
+| Testing | pytest, FastAPI `TestClient` / httpx2, hypothesis, Testcontainers for Python | JUnit 5, Spring Boot Test (`@SpringBootTest`, MockMvc / WebTestClient), AssertJ, Testcontainers |
 | Benchmarking | timeit, pytest-benchmark, Locust | JMH, Gatling |
-| Web services | FastAPI, uvicorn | Spring Boot, Quarkus, Javalin |
+| Web services (**course standard**) | **FastAPI** + uvicorn | **Spring Boot 4** (+ **Spring AI 2**) |
+| Containers | Multi-stage Dockerfile (python-slim + uv), Docker Compose | Multi-stage Dockerfile (Eclipse Temurin) or Spring Boot buildpacks, Docker Compose |
 | Observability | OpenTelemetry Python, Prometheus client | OpenTelemetry Java agent, Micrometer |
 | Resilience / durability | tenacity, Temporal Python SDK | Resilience4j, Temporal Java SDK |
 | Notebooks & plots | Jupyter, matplotlib | JShell, Jupyter Java kernel (IJava), XChart, or CSV export to a shared plotting notebook |
 
 ---
 
+## 6. Engineering Standard: Dockerized, Deployable, Testable from Day One
+
+Every piece of code in this course, in Python or Java, lab or capstone, is a **containerized
+service that can be deployed and tested from the first day**. Notebook-only or "works on my
+machine" submissions are not accepted. Notebooks may be used for exploration and plotting, but
+the code they call must live in the service package.
+
+### Standard stack
+
+| | Python track | Java track |
+|---|---|---|
+| Service framework | **FastAPI** + uvicorn | **Spring Boot 4** |
+| LLM / RAG / agent layer | Vendor SDKs and from-scratch code; Python frameworks (LlamaIndex, LangGraph, DSPy) inside the FastAPI app | **Spring AI** (`ChatClient`, `EmbeddingModel`, `VectorStore`, advisors, tool calling, MCP); from-scratch algorithms as Spring beans |
+| API contract | Each lab has one shared OpenAPI spec (`shared/openapi.yaml`); both tracks implement the same endpoints and JSON schemas | Same spec |
+| Configuration | Environment variables via `pydantic-settings` | `application.yml` + environment variables (`@ConfigurationProperties`) |
+| Health & readiness | `GET /health` | Spring Boot Actuator health, mapped to `/health` |
+| Container image | Multi-stage Dockerfile (python-slim + uv), non-root user | Multi-stage Dockerfile (Temurin JDK build → JRE runtime) or Cloud Native Buildpacks, non-root user |
+| Local deployment | `docker compose up` starts the service and its dependencies | Same `compose.yaml` |
+| Heavy jobs | Training, bulk indexing, and benchmarks run as one-off containers (`docker compose run …`); GPU via NVIDIA Container Toolkit | Same |
+
+### Standard lab layout
+
+```
+modules/NN-name/
+  shared/        openapi.yaml, datasets/, acceptance-tests/, golden/
+  python/        pyproject.toml, uv.lock, app/ (FastAPI), tests/, Dockerfile
+  java/          pom.xml or build.gradle, src/main/java, src/test/java, Dockerfile
+  compose.yaml   Python service + Java service + dependencies
+```
+
+### Required tests for every lab
+
+| Level | Python track | Java track |
+|---|---|---|
+| Unit | pytest | JUnit 5 + AssertJ |
+| API | FastAPI `TestClient` | `@WebMvcTest` / MockMvc, or `@SpringBootTest` + WebTestClient |
+| Integration (real dependencies) | Testcontainers for Python (pgvector, Qdrant, Redis, OpenSearch, …) | Testcontainers with Spring Boot `@ServiceConnection` |
+| Contract / acceptance | Shared acceptance tests call the running container over HTTP | The same tests against the Java container |
+| Evaluation | Lab metric thresholds as tests (e.g., nDCG@10 ≥ baseline) | Same thresholds |
+| Smoke | Start the image; call `/health` and one real endpoint | Same |
+
+**Deterministic LLM tests:** unit and API tests use a fake LLM with recorded responses (FastAPI
+dependency override in Python; a mocked Spring AI `ChatModel` bean in Java). Tests that call a
+live LLM are tagged (pytest marker / JUnit `@Tag`) and run separately, because they cost money
+and are nondeterministic.
+
+### CI/CD pipeline (from Week 0)
+
+`lint → unit & API tests → build image → integration tests (Testcontainers) → start container
+and run shared acceptance tests → evaluation gate → push image to registry → deploy (main branch)`
+
+### Definition of Done for every lab
+
+- [ ] `docker compose up` starts the Python and Java services with no manual steps
+- [ ] Both services implement the lab's shared OpenAPI contract
+- [ ] All test levels pass in CI, and the shared acceptance tests pass against both containers
+- [ ] Images build from pinned dependencies, run as non-root, and contain no secrets (use environment variables or a secret store)
+- [ ] The service is deployed: Docker Compose at minimum; a cloud container platform or Kubernetes for Labs 5, 12, 15, and 21
+- [ ] The README explains how to run, test, and deploy
+
+---
+
 ## Module 0 — Language & Tooling Bootcamp
 
-**Objectives:** Bring every student to a working level in both languages and set up the shared
-lab environment.
+**Objectives:** Bring every student to a working level in both languages, set up the shared
+lab environment, and ship a first containerized, tested, deployed service in each stack:
+FastAPI for Python and Spring Boot + Spring AI for Java.
 
 **Topics (shared):** linear algebra for embeddings, probability for IR, statistics for
 experiments (confidence intervals, bootstrap, paired tests), Git workflow, Docker, JSONL and
@@ -189,14 +257,22 @@ TREC formats.
 
 | Step | Python track | Java track |
 |---|---|---|
-| 1. Environment | Install Python 3.11+, uv; create project with `pyproject.toml` | Install JDK 21+ LTS; create Maven/Gradle multi-module project |
+| 1. Environment | Install Python 3.11+, uv, Docker; create a project with `pyproject.toml` | Install JDK 21+ LTS, Docker; create a Spring Boot 4 project (Maven or Gradle) |
 | 2. Language essentials | Type hints, dataclasses, Pydantic models, comprehensions, generators | Records, sealed interfaces, pattern matching for `switch`, `var`, streams, `Optional` |
 | 3. Concurrency | `asyncio`, `async`/`await`, `gather`, semaphores for rate limits | Virtual threads, `ExecutorService`, `CompletableFuture`, semaphores |
-| 4. HTTP & JSON | `httpx` async client; JSON with Pydantic | `java.net.http.HttpClient`; Jackson `ObjectMapper` with records |
+| 4. HTTP & JSON | `httpx2` async client; JSON with Pydantic | `java.net.http.HttpClient`; Jackson `ObjectMapper` with records |
 | 5. Numerics | NumPy vectors, matrix multiply, cosine similarity | `float[]` loops, then the Vector API (`jdk.incubator.vector`) for SIMD |
 | 6. Testing | pytest, fixtures, parametrized tests, golden-file tests | JUnit 5, `@ParameterizedTest`, AssertJ, golden-file tests |
-| 7. First LLM call | Call an LLM API with the vendor Python SDK; stream tokens | Call the same API with the vendor Java SDK; stream tokens |
+| 7. First LLM call | Call an LLM API with the vendor Python SDK; stream tokens | Call the same API with Spring AI `ChatClient` (and once with raw `HttpClient` to see what Spring AI does for you); stream tokens |
 | 8. Tensor basics | PyTorch tensors, autograd | DJL NDArray; load and run an ONNX model with ONNX Runtime Java |
+| 9. Service skeleton | FastAPI app with `GET /health` and `POST /chat`; Pydantic request/response models; settings from environment variables | Spring Boot app from Spring Initializr (Web, Actuator, Validation, Spring AI): `/health` and `POST /chat` via `ChatClient`; config in `application.yml` + environment variables |
+| 10. Tests | Unit tests and API tests with `TestClient`; fake LLM via dependency override | Unit tests and `@SpringBootTest` / MockMvc tests; mocked `ChatModel` bean |
+| 11. Dockerize | Multi-stage Dockerfile, non-root user, `HEALTHCHECK` | Multi-stage Dockerfile or `spring-boot:build-image`; non-root user |
+| 12. Compose | `compose.yaml` with the service and shared dependencies; `docker compose up` | The same `compose.yaml` adds the Java service |
+| 13. CI | GitHub Actions: lint → test → build image → start container → smoke-test `/health` and `/chat` | Same pipeline with Maven/Gradle |
+| 14. Deploy | Deploy the image to a cloud container platform (or a local Kubernetes cluster such as kind) | Same |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `GET /health`, `POST /chat` (streaming and non-streaming). **Week 0 deliverable:** both services running via `docker compose up`, tests green in CI, deployed once.
 
 **Exercises**
 - *Python:* Write an async client that sends 100 prompts with a concurrency limit and retries.
@@ -241,6 +317,8 @@ TREC formats.
 | 5. Pretrained model | Run GPT-2 with Hugging Face Transformers | Run an ONNX-exported GPT-2 with ONNX Runtime Java and your own decoding loop |
 | 6. Hallucination probe | Ask out-of-distribution factual questions through an LLM API; log answers | Same probe through the vendor Java SDK; same output schema |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /tokenize`, `POST /detokenize`, `POST /generate` (strategy, temperature, top-k, top-p). Training runs as a one-off container job; the service loads the trained checkpoint.
+
 **Exercises**
 - *Python:* Measure perplexity vs context length; ablate learned vs rotary (RoPE) positional encodings.
 - *Java:* Benchmark tokens/second of your ONNX decoding loop with JMH; profile allocation and reduce garbage.
@@ -283,6 +361,8 @@ TREC formats.
 | 4. Hard negatives | Mine hard negatives with BM25 and retrain | Mine hard negatives with Lucene BM25; export training triples as JSONL for the Python trainer |
 | 5. Serve fine-tuned model | Export the fine-tuned model to ONNX | Load the exported model in Java and serve it behind a batching embedding service |
 | 6. Evaluate | Write TREC run files; score nDCG@10 with `ir_measures` | Write TREC run files from Java; implement nDCG@10 yourself and check against `trec_eval` |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /embed` (batch), `POST /similarity`. Fine-tuning runs as a container job; the service serves the exported ONNX model.
 
 **Exercises**
 - *Python:* Compare in-batch vs hard negatives; plot Matryoshka truncation (dimension vs nDCG); UMAP visualization.
@@ -330,6 +410,8 @@ TREC formats.
 | 6. Reranking | sentence-transformers `CrossEncoder` over top-100 | Cross-encoder ONNX model via ONNX Runtime Java over top-100 |
 | 7. Evaluation & significance | nDCG@10, Recall@100, MRR; paired randomization test with SciPy | Same metrics in Java; paired t-test with Apache Commons Math |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /documents` (index), `GET /search?q=&k=&mode=bm25|dense|rerank`. Integration tests use a Testcontainers OpenSearch/Lucene index.
+
 **Exercises**
 - *Python:* Grid-search k1 and b; plot sensitivity on two BEIR datasets.
 - *Java:* Explain score differences between your BM25 and Lucene's (IDF variant, length-norm encoding); add WAND early termination and measure the speed-up.
@@ -371,6 +453,8 @@ TREC formats.
 | 4. Libraries | FAISS (`IndexHNSWFlat`, `IndexIVFPQ`), hnswlib | Lucene HNSW (`KnnFloatVectorField`, `KnnFloatVectorQuery`), JVector |
 | 5. Benchmark harness | `time.perf_counter`, memory tracking; recall@10 vs QPS plots | JMH benchmarks with proper warm-up; recall@10 vs QPS vs heap |
 | 6. Filtered search | Pre- vs post-filtering with metadata | Lucene filtered k-NN queries |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /vectors`, `POST /knn` (index type flat|hnsw|pq, filters). Benchmarks run as a container job against the running service.
 
 **Exercises**
 - *Python:* Measure how restrictive metadata filters degrade recall in post-filtering vs pre-filtering.
@@ -415,12 +499,14 @@ TREC formats.
 | 3. Retrieve | Top-k hybrid of the two | Top-k hybrid of the two |
 | 4. Prompt | Grounding + citation + abstention instructions | Same template loaded from the shared file |
 | 5. Generate | Vendor Python SDK; parse citations | Vendor Java SDK; parse citations into records |
-| 6. Rebuild with a framework | LlamaIndex or LangChain | LangChain4j (`EmbeddingStore`, `ContentRetriever`, `AiServices`) and Spring AI (`ChatClient`, `VectorStore`, RAG advisor) |
+| 6. Rebuild with a framework | LlamaIndex or LangChain | Spring AI (`ChatClient`, `VectorStore` on pgvector, `QuestionAnswerAdvisor`); optional comparison with LangChain4j |
 | 7. Evaluate | Closed-book vs RAG accuracy on NQ | Same, writing predictions in the shared schema |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /ask` → answer + citations; `POST /ask/stream` (SSE). First cloud deployment.
 
 **Exercises**
 - *Python:* Ablate context order (best-first, best-last, random) to reproduce the "lost in the middle" effect.
-- *Java:* Expose the RAG pipeline as a Spring Boot REST endpoint with streaming responses (server-sent events).
+- *Java:* Add a streaming answer endpoint (server-sent events from Spring AI's streaming `ChatClient`) and an integration test that checks the stream with `WebTestClient`.
 - *Cross-language:* Compare the four implementations (Python scratch, Python framework, Java scratch, Java framework) on accuracy, latency, and lines of code; discuss what each framework hides.
 
 ---
@@ -457,6 +543,8 @@ TREC formats.
 | 5. Deduplication | MinHash with `datasketch` | Implement MinHash + LSH banding yourself |
 | 6. Incremental ingestion | Content hashes; re-embed only changed chunks | Same; store chunks with ACL metadata in Lucene or pgvector (JDBC) |
 | 7. Ablation | 5 strategies × 2 sizes; recall@k and answer quality with bootstrap CIs | Same ablation through the Java pipeline |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /ingest` (file upload, async job), `GET /jobs/{id}`, `GET /documents/{id}/chunks?strategy=`. Integration tests with pgvector in Testcontainers.
 
 **Exercises**
 - *Python:* Implement late chunking and compare with contextual enrichment.
@@ -499,8 +587,10 @@ TREC formats.
 | 3. Query transformation | Rewriting, multi-query, HyDE, step-back via LLM | Same, with structured LLM output into records |
 | 4. Decomposition | Self-Ask style sub-question loop for multi-hop | Same loop |
 | 5. Routing | Classifier that picks index / no retrieval | Same; implement as a `switch` over a sealed `Route` type |
-| 6. Framework version | LlamaIndex query engines; DSPy modules | LangChain4j `RetrievalAugmentor` (`QueryTransformer`, `QueryRouter`, `ContentAggregator`); Spring AI advisors |
+| 6. Framework version | LlamaIndex query engines; DSPy modules | Spring AI modular RAG (`RetrievalAugmentationAdvisor` with query transformers, query expanders, and document joiners); optional comparison with LangChain4j `RetrievalAugmentor` |
 | 7. Ablation | Add one component at a time; marginal gains with CIs | Same ablation |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /ask` with a retrieval config in the request (hybrid, rerank, rewrite, HyDE, routing) so the ablation runs through the API.
 
 **Exercises**
 - *Python:* Use DSPy to optimize the query-rewriting prompt and measure the gain over a hand-written prompt.
@@ -540,12 +630,14 @@ Students implement **CRAG** in both languages and pick **one** of RAPTOR or Grap
 
 | Step | Python track | Java track |
 |---|---|---|
-| 1. Control flow as a state machine | CRAG as a LangGraph state graph (retrieve → grade → correct / web-search → generate) | CRAG as an explicit state machine: `sealed interface State` + records + `switch` pattern matching; then with LangChain4j |
+| 1. Control flow as a state machine | CRAG as a LangGraph state graph (retrieve → grade → correct / web-search → generate) | CRAG as an explicit state machine: `sealed interface State` + records + `switch` pattern matching; then wire the steps as Spring AI advisors and Spring beans |
 | 2. Retrieval grader | LLM grader with structured output (Pydantic) | LLM grader with structured output into records (Jackson + JSON Schema) |
 | 3a. RAPTOR | Embed chunks → UMAP + Gaussian mixture clustering (scikit-learn) → recursive summaries | Clustering with Smile (GMM / k-means) → recursive summaries |
 | 3b. GraphRAG | LLM entity/relation extraction → networkx graph → Leiden communities (igraph / graspologic) → community summaries | LLM extraction → JGraphT or Neo4j (Java driver) → Louvain/Leiden via Neo4j Graph Data Science → community summaries |
 | 4. Query modes | Local (entity) and global (community map-reduce) search | Same two modes |
 | 5. Evaluate | Compare vs Lab 7 on local and global questions | Same evaluation in the shared schema |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /ask?mode=crag|raptor|graphrag`, `GET /graph/entities/{name}`. Neo4j / graph store runs in Compose.
 
 **Exercises**
 - *Python:* Add Self-RAG-style critique (relevance, support, usefulness scores) to your CRAG graph.
@@ -593,6 +685,8 @@ Students implement **CRAG** in both languages and pick **one** of RAPTOR or Grap
 | 6. Statistics | Bootstrap CIs and paired tests with SciPy | Bootstrap and paired tests with Apache Commons Math |
 | 7. Report | Compare three RAG variants | Same three variants |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /evaluations` (run a test set against any service URL), `GET /evaluations/{id}/report`. The evaluator is itself a service and is reused as the CI gate in later labs.
+
 **Exercises**
 - *Python:* Measure LLM-judge position and verbosity bias by swapping and padding answers.
 - *Java:* Make the harness fail a build when faithfulness drops by more than a set threshold (regression gate).
@@ -634,6 +728,8 @@ the **Python track owns training**. Every student does both halves.
 | 4. Generator fine-tuning | LoRA / QLoRA with PEFT + TRL on RAFT-style data (with distractor documents) | Build the RAFT dataset (question, oracle doc, distractors, answer) in Java |
 | 5. Export & serve | Export retriever to ONNX; serve the LoRA-merged generator with vLLM | Load the fine-tuned retriever via ONNX Runtime Java; call the vLLM server from Java |
 | 6. Evaluate | nDCG and faithfulness vs base models | Same evaluation through the Java pipeline |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** Python: `POST /embed?model=base|tuned`; Java: `POST /synthetic-queries`, `POST /datasets/raft`. Training runs as a GPU container job (`docker compose run trainer`).
 
 **Exercises**
 - *Python:* Ablate the number of distractor documents in RAFT training and its effect on faithfulness.
@@ -677,8 +773,10 @@ the **Python track owns training**. Every student does both halves.
 | 3. Tools | Calculator, search (your Lab 7 retriever), Python code runner in a subprocess sandbox | Calculator, search (your Java retriever), Java code runner using the JShell API (`jdk.jshell`) in a separate process |
 | 4. Native function calling | Vendor SDK tool-use API | Vendor Java SDK tool-use API |
 | 5. Trajectory logging | Log each step to JSONL in the shared schema | Same schema |
-| 6. Framework version | LangGraph prebuilt ReAct agent | LangChain4j `AiServices` with `@Tool` methods; Spring AI tool calling |
+| 6. Framework version | LangGraph prebuilt ReAct agent | Spring AI tool calling (`@Tool` methods registered with `ChatClient`); optional comparison with LangChain4j `AiServices` |
 | 7. Evaluate | ReAct vs chain-of-thought-only accuracy and cost | Same comparison |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /agent/runs`, `GET /agent/runs/{id}` (status + trajectory). The code-execution tool runs in a separate locked-down container, never inside the API container.
 
 **Exercises**
 - *Python:* Add a self-check step before the final answer; measure the effect on accuracy and cost.
@@ -714,11 +812,13 @@ the **Python track owns training**. Every student does both halves.
 | Step | Python track | Java track |
 |---|---|---|
 | 1. Structured outputs | Pydantic schemas; validation and repair loop | Records + JSON Schema; Jackson validation and repair loop |
-| 2. MCP server | MCP Python SDK (FastMCP): expose your RAG search as a tool and the corpus as resources | MCP Java SDK or Spring AI MCP server starter: expose the same tool and resources |
+| 2. MCP server | MCP Python SDK (FastMCP) mounted in the FastAPI app: expose your RAG search as a tool and the corpus as resources | Spring AI MCP server starter in the Spring Boot app: expose the same tool and resources |
 | 3. Transports | stdio and Streamable HTTP | stdio and Streamable HTTP |
-| 4. MCP client | Agent connects to MCP servers and lists tools dynamically | Agent connects with the MCP Java client (or LangChain4j MCP support) |
+| 4. MCP client | Agent connects to MCP servers and lists tools dynamically | Agent connects with the Spring AI MCP client starter |
 | 5. Human approval | Approval gate before any write-action tool | Same gate, implemented as an interceptor around tool execution |
 | 6. Tool-description experiment | Vary description quality; measure tool-selection accuracy | Same experiment |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** REST endpoints from Lab 11 plus an MCP endpoint (`/mcp`, Streamable HTTP) on the same service. Acceptance tests connect an MCP client to each container.
 
 **Exercises**
 - *Python:* Add a tool-retrieval step when more than 50 tools are available and measure accuracy vs offering all tools.
@@ -764,6 +864,8 @@ the **Python track owns training**. Every student does both halves.
 | 5. Classical planner hybrid | Generate PDDL with an LLM; solve with a planner; validate the plan | Same pipeline, calling the planner as a subprocess |
 | 6. Scaling curves | Accuracy vs tokens with matplotlib | Export CSV and plot with XChart or the shared plotting notebook |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /solve` (method cot|self-consistency|tot|reflexion, token budget) → answer + token usage.
+
 **Exercises**
 - *Python:* Add a learned or LLM verifier for best-of-N and compare with majority vote.
 - *Java:* Implement LATS-style Monte Carlo Tree Search with a configurable compute budget.
@@ -801,8 +903,10 @@ the **Python track owns training**. Every student does both halves.
 | 3. Semantic memory | LLM extracts facts into a key–value / triple store | Same extraction into a JPA / JDBC fact table |
 | 4. Retrieval scoring | recency × importance × relevance (Generative Agents) | Same scoring function |
 | 5. Consolidation & forgetting | Periodic merge of duplicates; decay policy | Same, as a scheduled job (`ScheduledExecutorService` or Spring `@Scheduled`) |
-| 6. Framework comparison | LangGraph memory store | LangChain4j `ChatMemory` / `ChatMemoryStore` |
+| 6. Framework comparison | LangGraph memory store | Spring AI `ChatMemory` advisors with a JDBC-backed chat-memory repository |
 | 7. Simulated user study | 50 sessions with three memory policies | Same study |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /sessions/{id}/messages`, `GET /users/{id}/memory`, `DELETE /users/{id}/memory`. Memory store (Postgres/pgvector) runs in Compose.
 
 **Exercises**
 - *Python:* Measure contradiction rate when user facts change over time (e.g., the user moves city).
@@ -845,6 +949,8 @@ the **Python track owns training**. Every student does both halves.
 | 6. Citation verifier | Split the report into atomic claims; check each against its cited source | Same verifier |
 | 7. Evaluate | FActScore-style factual precision vs the Module 8 system | Same evaluation |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /research` (async job), `GET /research/{id}` (report), `GET /research/{id}/events` (SSE progress). Second cloud deployment.
+
 **Exercises**
 - *Python:* Ablate the number of parallel sub-agents at a fixed token budget.
 - *Java:* Make the sub-agents cancellable: when the budget runs out, cancel in-flight searches cleanly and synthesize from partial results.
@@ -882,10 +988,12 @@ the **Python track owns training**. Every student does both halves.
 | 1. Message passing from scratch | Agents as asyncio tasks with `asyncio.Queue` mailboxes | Agents as virtual threads with `BlockingQueue` mailboxes (actor style) |
 | 2. Orchestrator–worker | Orchestrator delegates sub-tasks and merges results | Same |
 | 3. Debate | N agents argue for R rounds; judge decides | Same |
-| 4. Framework version | AutoGen or LangGraph multi-agent graphs | LangChain4j agentic workflows (supervisor / sequential / parallel) or Google ADK for Java |
+| 4. Framework version | AutoGen or LangGraph multi-agent graphs | Spring AI orchestrator–worker built from `ChatClient` + tool calling; optional comparison with LangChain4j agentic workflows or Google ADK for Java |
 | 5. Token accounting | Count tokens per agent and per message | Same |
 | 6. Compare | Single agent vs orchestrator–worker vs debate at equal budget | Same comparison |
 | 7. Failure annotation | Label 30 failed runs with the taxonomy | Same |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /teams/runs` (topology single|orchestrator|debate, budget), `GET /teams/runs/{id}` (messages + token accounting). Each agent can run as its own container.
 
 **Exercises**
 - *Python:* Vary the debate size (agents × rounds) and find where accuracy stops improving.
@@ -927,6 +1035,8 @@ the **Python track owns training**. Every student does both halves.
 | 6. Browser agent (mini) | Playwright for Python on a local web app | Playwright for Java on the same web app |
 | 7. Evaluate | Resolve rate, cost, steps | Same metrics |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /issues/solve` → patch + test results. Sandboxes are separate containers started through a restricted Docker API proxy; the API container never mounts the raw Docker socket.
+
 **Exercises**
 - *Python:* Compare three interface designs (whole-file vs windowed viewer, search vs no search) on resolve rate.
 - *Java:* Use compiler errors as feedback: run `javac` after each edit and feed diagnostics back to the agent.
@@ -963,13 +1073,15 @@ As in Lab 10, the **Java track builds the environment and reward service** and t
 
 | Step | Python track | Java track |
 |---|---|---|
-| 1. Environment | Gym-style wrapper client (`reset`, `step`) | Environment server in Java (Spring Boot or Javalin): task state, tool execution, episode limits |
+| 1. Environment | Gym-style wrapper client (`reset`, `step`) | Environment server in Spring Boot: task state, tool execution, episode limits |
 | 2. Verifiable reward | — (calls the reward service) | Reward service: checks final answers and tool-call validity; logs every reward decision |
 | 3. Trajectory collection | Roll out a base model against the Java environment | Store trajectories (JSONL / database) with episode metadata |
 | 4. Behavior cloning | SFT on successful trajectories with TRL | Filter trajectories (success, length, diversity) and export the SFT dataset |
 | 5. RL | GRPO with TRL using rewards from the Java service | Scale the environment: concurrent episodes on virtual threads |
 | 6. Evaluate | Compare prompted, SFT, and GRPO policies | Serve the trained policy (vLLM) and run evaluation episodes from Java |
 | 7. Reward hacking audit | Inspect high-reward trajectories by hand | Add reward checks that close any exploit found |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** Java: `POST /env/reset`, `POST /env/step`, `POST /reward`; Python: trainer as a GPU container job that calls the Java environment service.
 
 **Exercises**
 - *Python:* Ablate the KL coefficient and group size in GRPO; report reward and held-out accuracy.
@@ -1012,6 +1124,8 @@ As in Lab 10, the **Java track builds the environment and reward service** and t
 | 5. Uncertainty | Bootstrap CIs; paired comparison of two agents | Same, with Apache Commons Math |
 | 6. Reproducibility | Pin model versions, seeds, and environment snapshot | Same; record them in the run metadata |
 | 7. Evaluation card | One-page summary of results and limitations | Same |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** `POST /eval/agent-runs` (k trials), `GET /eval/cards/{id}`. Runs as a scheduled CI job against the deployed agents.
 
 **Exercises**
 - *Python:* Find and fix at least one grader error or ambiguous task in the benchmark; report the effect on scores.
@@ -1057,6 +1171,8 @@ As in Lab 10, the **Java track builds the environment and reward service** and t
 | 6. Output filtering | Block exfiltration channels (markdown images, unknown links) | Same filter |
 | 7. Measure | Attack success rate vs utility loss | Same metrics |
 
+**Service contract (both tracks, in `shared/openapi.yaml`):** The Lab 15 agent service with a security profile enabled, plus `GET /audit` (tool-call audit log). Security tests run in CI against the container.
+
 **Exercises**
 - *Python:* Automate attack generation with an attacker LLM and measure how quickly defenses are bypassed.
 - *Java:* Add an audit log of every tool call with its trust level and approval decision.
@@ -1085,19 +1201,24 @@ As in Lab 10, the **Java track builds the environment and reward service** and t
 - Chen, Zaharia & Zou, 2023 — *FrugalGPT: How to Use LLMs While Reducing Cost and Improving Performance*
 - Sculley et al., 2015 — *Hidden Technical Debt in Machine Learning Systems*
 
-**Lab 21 — Production Deployment in Both Stacks** · *Shared assets:* load-test scenarios, shared OpenAPI specification, CI template
+**Lab 21 — Production Hardening at Scale** · *Shared assets:* load-test scenarios, shared OpenAPI specification, CI template
+
+Your FastAPI and Spring Boot services have been containerized and deployable since Week 0; this lab hardens them for real production traffic.
 
 | Step | Python track | Java track |
 |---|---|---|
-| 1. Service | FastAPI + uvicorn implementing the shared OpenAPI spec | Spring Boot (or Quarkus) implementing the same spec |
+| 1. Contract testing | Fuzz the FastAPI service against the shared OpenAPI spec (e.g., Schemathesis) | Fuzz the Spring Boot service against the same spec |
 | 2. Streaming | Server-sent events | Server-sent events (Spring WebFlux or MVC `SseEmitter`) |
 | 3. Caching | Prompt caching + semantic cache (Redis) | Same, with a Redis Java client |
 | 4. Resilience | Retries with backoff (tenacity), timeouts, circuit breaker | Resilience4j retries, timeouts, circuit breaker, bulkheads |
 | 5. Durable agents | Temporal Python SDK for long-running agent workflows | Temporal Java SDK for the same workflows |
 | 6. Observability | OpenTelemetry Python: one span per LLM and tool call | OpenTelemetry Java agent + Micrometer metrics |
-| 7. Packaging | Docker image | Docker image; optional GraalVM native image for fast start-up |
+| 7. Image hardening | Slim multi-stage image, non-root user, vulnerability scanning | Layered jar or buildpacks, non-root user, vulnerability scanning; optional GraalVM native image for fast start-up |
 | 8. CI evaluation gate | GitHub Actions runs the Lab 9 harness on every pull request | Same workflow, Gradle/Maven job |
 | 9. Load test | Locust or k6 | Gatling or k6 |
+| 10. Production deploy | Deploy to a cloud container platform or Kubernetes with readiness/liveness probes, autoscaling, and rolling updates | Same, using Spring Boot Actuator health groups for the probes |
+
+**Service contract (both tracks, in `shared/openapi.yaml`):** All earlier endpoints, hardened. Final production deployment with autoscaling, dashboards, and alerts.
 
 **Exercises**
 - *Python:* Add a model cascade (small model first, escalate when uncertain) and measure $/query vs quality.
@@ -1197,8 +1318,10 @@ confidence intervals, at least one ablation, an error analysis of ≥20 failure 
 limitations paragraph, and a short **Python vs Java comparison** (correctness parity,
 performance, and developer effort).
 
-**Code standard:** Python code passes `ruff` and `pytest`; Java code passes `mvn verify` /
-`gradle check` with JUnit 5 tests. Both must pass the lab's shared acceptance tests.
+**Code standard:** Every submission meets the [Definition of Done](#definition-of-done-for-every-lab):
+it starts with `docker compose up`, implements the lab's shared OpenAPI contract (FastAPI /
+Spring Boot), and passes all tests in CI. Python code also passes `ruff`; Java code passes
+`mvn verify` / `gradle check`. **A lab that does not build and run in Docker is not graded.**
 
 ---
 
@@ -1206,7 +1329,7 @@ performance, and developer effort).
 
 | Week | Modules | Lecture focus | Lab | Milestone |
 |---|---|---|---|---|
-| 0 | 0 | Math refresher; Python & Java bootcamp | Environment setup in both languages | Choose primary track |
+| 0 | 0 | Math refresher; Python & Java bootcamp; Docker & CI | FastAPI and Spring Boot hello services in Docker, tested in CI, deployed once | Choose primary track |
 | 1 | 1 | LLM foundations | Lab 1 mini-GPT | — |
 | 2 | 2 | Embeddings & contrastive learning | Lab 2 | — |
 | 3 | 3 | Information retrieval | Lab 3 BM25 vs dense | — |
@@ -1250,12 +1373,13 @@ The full Python ↔ Java library map is in [Section 5](#ecosystem-map). Baseline
 
 | Category | Python track | Java track |
 |---|---|---|
-| Runtime & build | Python 3.11+, uv | JDK 21+ (LTS), Maven or Gradle |
+| Runtime, build & service | Python 3.11+, uv, **FastAPI** | JDK 21+ (LTS), Maven or Gradle, **Spring Boot 4 + Spring AI 2** |
+| Containers | Docker Engine / Docker Desktop with Compose; NVIDIA Container Toolkit for GPU labs | Same |
 | IDE | VS Code or PyCharm, Jupyter | IntelliJ IDEA or VS Code (Java extensions), JShell |
 | Shared services (Docker Compose) | PostgreSQL + pgvector, Qdrant, OpenSearch, Redis, Neo4j, Jaeger (tracing) | Same services — both tracks use one shared `docker-compose.yml` |
 | LLM access | Commercial LLM APIs; open-weight models served with vLLM / Ollama (OpenAI-compatible HTTP) | Same endpoints, called from Java |
 | Shared data formats | JSONL (corpora, predictions, trajectories), TREC run files, CSV metrics, ONNX models | Same |
-| CI | GitHub Actions: Python job (ruff, pytest, eval gate) | GitHub Actions: Java job (build, JUnit, eval gate) |
+| CI/CD | GitHub Actions: ruff, pytest, image build, container acceptance tests, eval gate, deploy | GitHub Actions: Maven/Gradle build, JUnit + Testcontainers, image build, container acceptance tests, eval gate, deploy |
 
 **Compute:** Labs are designed to run on a single 24 GB GPU or free-tier cloud notebooks; capstones may request additional credits.
 
@@ -1264,11 +1388,12 @@ The full Python ↔ Java library map is in [Section 5](#ecosystem-map). Baseline
 # Course Policies
 
 - **Reproducibility:** All lab and project code must be committed to Git with pinned dependencies (Python lockfile; pinned Maven/Gradle versions) and a `README` describing how to reproduce every reported number in each language.
-- **Repository layout:** Each lab lives in `modules/NN-name/` with `python/`, `java/`, and `shared/` (specs, datasets, acceptance tests) subfolders.
+- **Repository layout:** Each lab lives in `modules/NN-name/` with `python/` (FastAPI app + Dockerfile), `java/` (Spring Boot app + Dockerfile), `shared/` (OpenAPI spec, datasets, acceptance tests), and a `compose.yaml`.
+- **Dockerized from day one:** No code is accepted that cannot be built, started, and tested in a container.
 - **AI-assistant use:** Permitted for coding with disclosure; all analysis, writing, and claims are the student's responsibility. Undisclosed generated text in reports is an integrity violation.
 - **Data ethics:** Use only datasets with appropriate licenses; never place personal data in prompts sent to third-party services without consent; follow responsible-disclosure norms for any security findings.
 - **Collaboration:** Labs individual; capstones in teams of 1–3 with a contribution statement.
 
 ---
 
-*Version 1.1 — Outline with parallel Python and Java tracks. Detailed lecture notes, slides, lab notebooks / Java projects, and problem sets will be developed per module in subsequent iterations.*
+*Version 1.2 — Outline with parallel Python (FastAPI) and Java (Spring Boot + Spring AI) tracks, Dockerized and tested from day one. Detailed lecture notes, slides, lab notebooks / Java projects, and problem sets will be developed per module in subsequent iterations.*

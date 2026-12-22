@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>6. HTTP APIs &amp; contracts · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="HTTP semantics, REST design, contract-first OpenAPI 3.1, RFC 9457 problem details, correlation ids and Server-Sent Events, implemented identically in FastAPI and Spring Boot.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html" aria-current="page">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 6</p>
+      <h1>6. HTTP APIs &amp; contracts</h1>
+      <p class="lead">Every RAG system and agent in this course is a network service, and every LLM provider is
+        one too. This chapter grounds HTTP in its specification (RFC 9110), shows how one OpenAPI document is the
+        single source of truth for two implementations, and walks through the cross-cutting pieces the bootcamp
+        service gets right: validation errors, problem details, correlation ids and token streaming.</p>
+      <div class="meta">
+        <span class="badge">≈ 2 hours</span>
+        <span class="badge python">FastAPI · Pydantic · ASGI</span>
+        <span class="badge java">Spring MVC · Bean Validation · SseEmitter</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Use HTTP methods and status codes by their defined semantics: safety, idempotency, cacheability.</li>
+          <li>Design a JSON API contract-first with OpenAPI 3.1 and keep two implementations in parity with it.</li>
+          <li>Return errors as RFC 9457 problem details and explain why validation failures are 422.</li>
+          <li>Propagate a correlation id (<code>X-Request-ID</code>) through middleware/filters into logs.</li>
+          <li>Stream LLM tokens with Server-Sent Events and handle mid-stream failures.</li>
+          <li>Trace a request through FastAPI/ASGI and Spring's <code>DispatcherServlet</code>, and debug an HTTP/2 upgrade mismatch.</li>
+        </ul>
+      </section>
+
+      <h2 id="semantics">HTTP semantics</h2>
+      <p>HTTP is a stateless request/response protocol. A request has a <em>method</em>, a <em>target</em> (path and
+        query), <em>header fields</em> and an optional <em>body</em>; a response has a <em>status code</em>, headers and
+        a body. Semantics are defined independently of the wire version (HTTP/1.1, HTTP/2, HTTP/3) in RFC 9110.</p>
+      <h3 id="methods">Methods: safety and idempotency</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Method</th><th>Meaning</th><th>Safe</th><th>Idempotent</th><th>Bootcamp use</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET</code></td><td>Retrieve a representation</td><td>yes</td><td>yes</td><td><code>/health</code></td></tr>
+            <tr><td><code>HEAD</code></td><td>GET without the body</td><td>yes</td><td>yes</td><td>-</td></tr>
+            <tr><td><code>POST</code></td><td>Process the enclosed body per the resource's semantics</td><td>no</td><td>no</td><td>all compute endpoints</td></tr>
+            <tr><td><code>PUT</code></td><td>Replace the target's state</td><td>no</td><td>yes</td><td>later: upsert a document</td></tr>
+            <tr><td><code>PATCH</code></td><td>Partial modification</td><td>no</td><td>not necessarily</td><td>-</td></tr>
+            <tr><td><code>DELETE</code></td><td>Remove the target</td><td>no</td><td>yes</td><td>later: delete a collection</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Safe</strong> means the client does not request any state change (read-only).
+        <strong>Idempotent</strong> means N identical requests have the same intended effect as one - the property that
+        makes automatic retries safe (<a href="05-concurrency.html#idempotency">chapter 5</a>).</p>
+      <div class="callout theory">
+        <strong>Why are chat and similarity endpoints POST, not GET?</strong>
+        <p>The inputs are large structured JSON (a message of up to 8,000 characters, vectors of up to 8,192 numbers).
+          GET has no defined body semantics and URLs have practical length limits and end up in access logs - a privacy
+          problem for prompts. POST is the conventional choice for "compute something from this payload", even when the
+          operation happens to be free of side effects. RFC 9110 lets a server document that a POST is safe to retry;
+          the newer <code>QUERY</code> method draft addresses exactly this "safe request with a body" gap.</p>
+      </div>
+      <h3 id="status-codes">Status codes</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Class</th><th>Meaning</th><th>Codes used by the bootcamp</th></tr></thead>
+          <tbody>
+            <tr><td>2xx</td><td>Success</td><td><code>200 OK</code> for every successful call</td></tr>
+            <tr><td>4xx</td><td>The <em>client</em> must change something</td><td><code>422 Unprocessable Content</code> for invalid input</td></tr>
+            <tr><td>5xx</td><td>The <em>server</em> (or its dependency) failed</td><td><code>502 Bad Gateway</code> provider error; <code>503 Service Unavailable</code> provider overloaded / retries exhausted</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="why-422">400 or 422?</h3>
+      <p>RFC 9110 defines <code>400 Bad Request</code> as "the server cannot or will not process the request due to
+        something that is perceived to be a client error (e.g., malformed request syntax)", and
+        <code>422 Unprocessable Content</code> as "the server understands the content type ... and the syntax of the
+        request content is correct, but it was unable to process the contained instructions". A blank message or a
+        <code>max_concurrency</code> of 0 is well-formed JSON that fails <em>semantic</em> validation, so the contract
+        specifies 422 for all invalid input. FastAPI defaults to 422; Spring defaults to 400, so the Java track overrides
+        it - a concrete example of the contract driving implementation, not the other way round. Even malformed JSON
+        maps to 422 in both tracks, so clients need only one rule.</p>
+      <div class="callout tip">
+        <strong>502 vs 503 and why it matters to callers</strong>
+        <p>Both say "not your fault". 503 additionally says "temporary - try again later", which is the signal a caller's
+          retry policy keys on. A provider rejecting our API key (permanent) is therefore 502, while rate limiting or an
+          outage that outlasted our own retries is 503.</p>
+      </div>
+      <h3 id="headers">Headers and content negotiation</h3>
+      <p><code>Content-Type</code> describes the body sent; <code>Accept</code> lists what the client can receive. The
+        bootcamp uses three media types: <code>application/json</code> for normal responses,
+        <code>application/problem+json</code> for errors (so clients can detect them without parsing) and
+        <code>text/event-stream</code> for streaming. Header names are case-insensitive - <code>X-Request-ID</code> and
+        <code>x-request-id</code> are the same field (and HTTP/2 lower-cases them on the wire).</p>
+
+      <h2 id="rest-design">Resource and JSON design</h2>
+      <ul>
+        <li><strong>Nouns in paths, verbs in methods</strong> where there are resources (<code>/collections/{id}</code>
+          in later labs); for pure computations a noun phrase for the result is fine (<code>/vectors/similarity</code>,
+          <code>/statistics/bootstrap-ci</code>).</li>
+        <li><strong>snake_case JSON</strong> across both tracks. Python fields are already snake_case; Java records keep
+          idiomatic camelCase and map explicitly: <code>@JsonProperty("max_concurrency") Integer maxConcurrency</code>.</li>
+        <li><strong>Explicit nulls</strong>: a failed batch item returns <code>"reply": null</code> rather than omitting
+          the field, because the contract lists it as <code>required</code> with type <code>[string, "null"]</code>.</li>
+        <li><strong>Bounded inputs</strong>: every array and string has a maximum. Unbounded inputs are a
+          denial-of-service vector, especially for CPU-heavy endpoints (the bootstrap endpoint also caps
+          <code>resamples × len(values) ≤ 5,000,000</code>).</li>
+      </ul>
+
+      <h2 id="openapi">Contract-first with OpenAPI 3.1</h2>
+      <p>OpenAPI is a machine-readable description of an HTTP API. <em>Contract-first</em> means the document is
+        written and reviewed before the code, then both implementations and the tests are checked against it. Version
+        3.1 aligns its schema language fully with JSON Schema 2020-12, which is why nullable fields are written
+        <code>type: [string, "null"]</code> instead of 3.0's <code>nullable: true</code>.</p>
+      <pre><code><span class="c"># modules/00-bootcamp/shared/openapi.yaml (abridged)</span>
+openapi: 3.1.0
+info:
+  title: RAG Course - Module 0 Bootcamp Service
+  description: |
+    Conventions:
+    - JSON field names are snake_case.
+    - Invalid requests return HTTP 422 with an RFC 9457 `application/problem+json` body.
+    - Every response carries an `X-Request-ID` header (echoed if the client sent a valid one).
+servers:
+  - url: http://localhost:8000
+    description: Python track (FastAPI)
+  - url: http://localhost:8080
+    description: Java track (Spring Boot)
+paths:
+  /chat/batch:
+    post:
+      operationId: chatBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchChatRequest" }
+      responses:
+        "200": ...
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+components:
+  schemas:
+    BatchChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 8000 }
+        max_concurrency: { type: [integer, "null"], minimum: 1, maximum: 64 }</code></pre>
+      <p>Each constraint in the schema has a counterpart in both implementations:</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/schemas.py (abridged)</span>
+MessageText = Annotated[
+    str, StringConstraints(min_length=1, max_length=8000), AfterValidator(_not_blank)
+]
+
+class BatchChatRequest(BaseModel):
+    messages: Annotated[list[MessageText], Field(min_length=1, max_length=100)]
+    max_concurrency: Annotated[int, Field(ge=1, le=64)] | None = None</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/dto/ChatDtos.java (abridged)</span>
+public record BatchChatRequest(
+        @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+        @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
+}</code></pre></div>
+      </div>
+      <div class="callout theory">
+        <strong>Why one contract and two implementations?</strong>
+        <p>The contract is the interface in the ports-and-adapters sense, but at the system boundary. It lets a
+          Python client call the Java service (and vice versa) unchanged, lets the shared Gherkin features run against
+          either container via <code>BOOTCAMP_BASE_URL</code>, and turns "parity between tracks" from a promise into a
+          test. FastAPI can also <em>generate</em> a schema at <code>/openapi.json</code>; comparing it with the
+          hand-written contract is a useful exercise in spotting drift.</p>
+      </div>
+
+      <h2 id="problem-details">Errors: RFC 9457 problem details</h2>
+      <p>RFC 9457 (which obsoletes RFC 7807) standardizes a JSON error body with media type
+        <code>application/problem+json</code>. Its members are:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Member</th><th>Meaning</th><th>Bootcamp value</th></tr></thead>
+          <tbody>
+            <tr><td><code>type</code></td><td>URI identifying the problem type; absent means <code>about:blank</code></td><td><code>about:blank</code> (Python sends it, Spring omits it)</td></tr>
+            <tr><td><code>title</code></td><td>Short, human-readable summary of the type</td><td><code>Invalid request</code>, <code>LLM provider error</code>, ...</td></tr>
+            <tr><td><code>status</code></td><td>The HTTP status code, repeated for convenience</td><td>422, 502, 503</td></tr>
+            <tr><td><code>detail</code></td><td>Explanation specific to this occurrence</td><td><code>The request failed validation.</code></td></tr>
+            <tr><td><code>instance</code></td><td>URI reference for this occurrence</td><td>the request path, e.g. <code>/chat</code></td></tr>
+            <tr><td><em>extensions</em></td><td>Any extra members</td><td><code>errors: [{field, message}]</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code>$ curl -s -i localhost:8080/chat -H 'content-type: application/json' -d '{"message": "   "}'
+HTTP/1.1 422
+Content-Type: application/problem+json
+X-Request-ID: 3f2c9a0e8b7d4c61a5f0e2d9c8b7a6f5
+
+{"title":"Invalid request","status":422,"detail":"The request failed validation.",
+ "instance":"/chat","errors":[{"field":"message","message":"must not be blank"}]}</code></pre>
+      <div class="callout warning">
+        <strong>A contract bug found by running both tracks</strong>
+        <p>The first version of the contract made <code>type</code> required. Spring's <code>ProblemDetail</code> omits
+          <code>type</code> when it equals <code>about:blank</code> - which RFC 9457 §3.1.1 explicitly allows - so the Java
+          service failed the shared tests. The fix was in the <em>contract</em>: <code>required: [title, status]</code>,
+          with <code>type</code> defaulting to <code>about:blank</code>. Clients must treat a missing type as about:blank.</p>
+      </div>
+      <p>Both tracks map exceptions to problems in one place, so controllers stay free of error handling:</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/errors.py (abridged)</span>
+def problem(request: Request, status: int, title: str, detail: str, **extra: Any) -&gt; JSONResponse:
+    body = {"type": "about:blank", "title": title, "status": status, "detail": detail,
+            "instance": request.url.path, **extra}
+    return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON)
+
+
+def register_exception_handlers(app: FastAPI) -&gt; None:
+    @app.exception_handler(RequestValidationError)
+    async def on_request_validation(request: Request, exc: RequestValidationError) -&gt; JSONResponse:
+        errors = [
+            {
+                "field": ".".join(str(part) for part in error["loc"][1:]) or "body",
+                "message": error["msg"],
+            }
+            for error in exc.errors()
+        ]
+        return problem(
+            request, 422, "Invalid request", "The request failed validation.", errors=errors
+        )
+    ...
+    <span class="c"># Starlette picks the handler for the most specific class in the exception's MRO,</span>
+    <span class="c"># so these win over the generic LlmError handler below.</span>
+    app.add_exception_handler(TransientLlmError, on_unavailable)      <span class="c"># 503</span>
+    app.add_exception_handler(RetryExhaustedError, on_unavailable)    <span class="c"># 503</span>
+
+    @app.exception_handler(LlmError)
+    async def on_llm_error(request: Request, exc: LlmError) -&gt; JSONResponse:
+        return problem(request, 502, "LLM provider error", str(exc))</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/error/ApiExceptionHandler.java (abridged)</span>
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);
+
+    @Override
+    protected ResponseEntity&lt;Object&gt; handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        List&lt;Map&lt;String, String&gt;&gt; errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(e -&gt; Map.of("field", e.getField(),
+                        "message", Objects.requireNonNullElse(e.getDefaultMessage(), "invalid value")))
+                .toList();
+        return invalid(request, "The request failed validation.", errors);   <span class="c">// 422, not 400</span>
+    }
+
+    @ExceptionHandler({TransientLlmException.class, RetryExhaustedException.class})
+    ResponseEntity&lt;Object&gt; onProviderUnavailable(LlmException ex, WebRequest request) {
+        return problem(HttpStatusCode.valueOf(503), "LLM provider unavailable", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(LlmException.class)
+    ResponseEntity&lt;Object&gt; onProviderError(LlmException ex, WebRequest request) {
+        return problem(HttpStatusCode.valueOf(502), "LLM provider error", ex.getMessage(), request);
+    }
+
+    private static ResponseEntity&lt;Object&gt; problem(HttpStatusCode status, String title, String detail,
+            WebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
+        if (request instanceof ServletWebRequest servlet) {
+            problem.setInstance(URI.create(servlet.getRequest().getRequestURI()));
+        }
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+}</code></pre></div>
+      </div>
+      <p>The Python <code>loc</code> tuple starts with where the value came from (<code>("body", "messages", 0)</code>),
+        so <code>loc[1:]</code> joined with dots yields <code>messages.0</code>; Spring's field path is
+        <code>messages[0]</code>. The shared features deliberately assert the status code and the
+        <code>application/problem+json</code> media type rather than the exact path syntax. Note also
+        that Spring picks the most specific <code>@ExceptionHandler</code>, just as Starlette walks the MRO - so the 503
+        handler wins over the 502 one for transient errors in both tracks.</p>
+
+      <h2 id="request-id">Correlation ids: <code>X-Request-ID</code></h2>
+      <p>In a system of services, one user action crosses many processes. A <em>correlation id</em> attached to every
+        log line and echoed in the response lets you find all of them. The contract says: echo a valid incoming
+        <code>X-Request-ID</code>, otherwise generate one. "Valid" is <code>[A-Za-z0-9._-]{1,128}</code> - a whitelist
+        that blocks log injection (newlines, control characters) and unbounded header values.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/middleware.py</span>
+REQUEST_ID_HEADER = "X-Request-ID"
+_VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
+class RequestIdMiddleware:
+    def __init__(self, app: ASGIApp) -&gt; None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -&gt; None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        incoming = dict(scope["headers"]).get(b"x-request-id", b"").decode("latin-1")
+        request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
+        token = request_id_var.set(request_id)          <span class="c"># contextvar read by the log formatter</span>
+
+        async def send_with_request_id(message: Message) -&gt; None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).append(REQUEST_ID_HEADER, request_id)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        finally:
+            request_id_var.reset(token)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/filter/RequestIdFilter.java</span>
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class RequestIdFilter extends OncePerRequestFilter {
+
+    public static final String HEADER = "X-Request-ID";
+    public static final String MDC_KEY = "requestId";
+    private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String incoming = request.getHeader(HEADER);
+        String requestId = incoming != null &amp;&amp; VALID.matcher(incoming).matches()
+                ? incoming
+                : UUID.randomUUID().toString().replace("-", "");
+        MDC.put(MDC_KEY, requestId);                     <span class="c">// appears in every ECS log line</span>
+        response.setHeader(HEADER, requestId);
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            MDC.remove(MDC_KEY);                         <span class="c">// threads are reused: always clean up</span>
+        }
+    }
+}</code></pre></div>
+      </div>
+      <div class="callout tip">
+        <strong>Why a pure ASGI middleware?</strong>
+        <p>Starlette's convenience <code>BaseHTTPMiddleware</code> wraps the response in a way that has historically
+          interfered with streaming responses and context variables. A pure ASGI middleware only wraps the
+          <code>send</code> callable, adds the header on the <code>http.response.start</code> message and never buffers
+          the body - so SSE streams are untouched. The Java filter sets the header <em>before</em> calling the chain for
+          the same reason: once a streaming response is committed, headers can no longer be added. The contextvar and the
+          MDC play the same role: request-scoped data visible to logging without threading it through every call.</p>
+      </div>
+
+      <h2 id="sse">Streaming tokens with Server-Sent Events</h2>
+      <p>LLMs generate tokens one at a time; showing them as they arrive cuts perceived latency from the full generation
+        time to the <em>time to first token</em>. Server-Sent Events (part of the WHATWG HTML standard) is the simplest way:
+        a long-lived HTTP response with media type <code>text/event-stream</code>, made of UTF-8 text events separated by a
+        blank line. Each line is <code>field: value</code>; the fields used here are <code>event</code> (the event name,
+        default <code>message</code>) and <code>data</code>.</p>
+      <pre><code>$ curl -N localhost:8000/chat/stream -H 'content-type: application/json' -d '{"message": "hello world"}'
+data: {"delta": "Echo: "}
+
+data: {"delta": "hello "}
+
+data: {"delta": "world"}
+
+event: done
+data: {}
+</code></pre>
+      <p>SSE is one-directional (server to client) and runs over plain HTTP, which is enough for token streaming and is
+        what OpenAI-compatible providers use. WebSockets are bidirectional but need a protocol upgrade and their own
+        framing; you will not need them in this course. Note that the browser <code>EventSource</code> API only issues GET
+        requests, so POST streams like this one are consumed with <code>fetch</code> and a stream reader, or an HTTP client
+        library.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/api/routes/chat.py</span>
+def _sse(data: object, event: str | None = None) -&gt; str:
+    prefix = f"event: {event}\n" if event else ""
+    return f"{prefix}data: {json.dumps(data)}\n\n"
+
+
+@router.post("/stream", operation_id="chatStream", response_class=StreamingResponse,
+             responses={200: {"content": {"text/event-stream": {}}}})
+async def chat_stream(body: ChatRequest, service: ChatServiceDep) -&gt; StreamingResponse:
+    async def events() -&gt; AsyncIterator[str]:
+        try:
+            async for chunk in service.stream(body.to_prompt()):
+                yield _sse({"delta": chunk})
+        except LlmError as exc:  # headers are already sent, so report the error in-band
+            yield _sse({"detail": str(exc)}, event="error")
+            return
+        yield _sse({}, event="done")
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../api/ChatController.java (abridged)</span>
+@PostMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+public SseEmitter stream(@Valid @RequestBody ChatRequest request) {
+    SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT.toMillis());       <span class="c">// 5 minutes</span>
+    streamingExecutor.execute(() -&gt; {                                     <span class="c">// a virtual thread</span>
+        try (Stream&lt;String&gt; chunks = chatService.stream(request.toPrompt())) {
+            Iterator&lt;String&gt; iterator = chunks.iterator();
+            while (iterator.hasNext()) {
+                emitter.send(SseEmitter.event().data(new StreamChunk(iterator.next()), MediaType.APPLICATION_JSON));
+            }
+            emitter.send(SseEmitter.event().name("done").data(Map.of(), MediaType.APPLICATION_JSON));
+            emitter.complete();
+        } catch (LlmException e) {
+            // Headers are already sent, so report the error in-band.
+            sendError(emitter, e);
+        } catch (IOException | IllegalStateException e) {
+            log.debug("client disconnected from stream", e);
+            emitter.completeWithError(e);
+        }
+    });
+    return emitter;                       <span class="c">// the servlet thread returns; the response stays open</span>
+}</code></pre></div>
+      </div>
+      <div class="callout theory">
+        <strong>Errors after the status line</strong>
+        <p>Once the first byte of a streamed body is sent, the status code (200) and headers are on the wire and cannot be
+          changed. A provider failure mid-stream must therefore be reported <em>in-band</em>, as an <code>error</code>
+          event with a <code>detail</code>. A failure <em>before</em> the first chunk could still become a 503; the
+          bootcamp keeps one rule for simplicity, and clients must always check for the terminal <code>done</code> or
+          <code>error</code> event - a stream that ends without either was cut off.</p>
+      </div>
+      <div class="callout tip">
+        <strong>Same events, slightly different bytes</strong>
+        <p>Spring writes <code>data:{"delta":"Echo: "}</code> and <code>event:done</code> without a space after the colon,
+          and compact JSON; Python writes <code>data: {"delta": "Echo: "}</code>. Both are valid: the SSE parsing algorithm
+          strips exactly one optional space after the colon. The shared BDD steps parse events per the specification
+          instead of comparing raw bytes - always test the <em>semantics</em> of a protocol, not one implementation's formatting.</p>
+      </div>
+
+      <h2 id="lifecycle">The request lifecycle in each framework</h2>
+      <div class="diagram">FastAPI (ASGI, one event loop)                Spring MVC (servlet, one virtual thread per request)
+──────────────────────────────                ───────────────────────────────────────────────────
+uvicorn parses HTTP, builds scope             Tomcat parses HTTP, HttpServletRequest
+  │                                             │
+RequestIdMiddleware (pure ASGI)               RequestIdFilter (OncePerRequestFilter)
+  │                                             │
+Starlette router → matching route             DispatcherServlet → HandlerMapping → @PostMapping
+  │                                             │
+dependencies resolved (Depends: services)     HttpMessageConverter (Jackson 3) reads JSON
+Pydantic validates body ──✗──► RequestValidationError    @Valid Bean Validation ──✗──► MethodArgumentNotValidException
+  │                                  │          │                                    │
+async route function                 ▼        controller method                      ▼
+  │                         exception handler   │                         @RestControllerAdvice
+response model serialized → 422 problem+json  return value → Jackson  → 422 problem+json
+  ▼                                             ▼
+send(http.response.start / body)              response committed, filter adds nothing more</div>
+
+      <h2 id="h2c">Debugging story: the h2c upgrade</h2>
+      <p>When the Java Cucumber suite was first pointed at the <em>Python</em> container, simple scenarios failed with
+        <code>400 "Invalid HTTP request received."</code> and POSTs arrived with empty bodies, producing 422s. The Python
+        suite passed against the same service. The cause was below the application layer:</p>
+      <ol>
+        <li>The JDK <code>java.net.http.HttpClient</code> defaults to HTTP/2. Over cleartext <code>http://</code> it
+          cannot negotiate HTTP/2 with TLS ALPN, so it sends an HTTP/1.1 request carrying
+          <code>Connection: Upgrade, HTTP2-Settings</code> and <code>Upgrade: h2c</code>.</li>
+        <li>The h2c upgrade mechanism was deprecated in RFC 9113 (HTTP/2, 2022) and many servers handle it poorly,
+          particularly for requests with bodies. Uvicorn mishandled it, rejecting some requests and losing bodies.</li>
+        <li>Tomcat (behind the Java service) tolerated the header, which is why the bug only appeared cross-language.</li>
+      </ol>
+      <pre><code><span class="c">// java/src/test/.../bdd/support/ApiClient.java</span>
+/*
+ * HTTP/1.1 on purpose: the JDK client defaults to HTTP/2 and, over plain http://, tries an
+ * "Upgrade: h2c" handshake. Some servers (e.g. uvicorn) reject or mishandle that upgrade on
+ * requests with a body, so black-box tests against other stacks would fail spuriously.
+ */
+private final HttpClient http = HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .connectTimeout(Duration.ofSeconds(10))
+        .build();</code></pre>
+      <div class="callout danger">
+        <strong>Lesson</strong>
+        <p>Cross-implementation testing finds bugs that same-stack testing cannot: the Java tests and the Java server
+          shared the same assumption. When a failure depends on <em>which client</em> talks to <em>which server</em>,
+          capture the raw request (<code>curl -v</code>, <code>-Djdk.httpclient.HttpClient.log=headers</code>, or
+          <code>tcpdump</code>) before touching application code.</p>
+      </div>
+
+      <h2 id="try-it">Try every endpoint</h2>
+      <p>Start the services with <code>docker compose up --build --wait</code> in <code>modules/00-bootcamp</code>.
+        Python listens on port 8000, Java on 8080; every command below works against either.</p>
+      <pre><code>BASE=localhost:8000     # or localhost:8080
+
+curl -s $BASE/health
+# {"status":"UP"}
+
+curl -s -i $BASE/chat -H 'content-type: application/json' -H 'X-Request-ID: demo-42' \
+  -d '{"message": "What is RAG?"}'
+# X-Request-ID: demo-42   {"reply":"Echo: What is RAG?","provider":"fake","model":"fake-echo"}
+
+curl -N $BASE/chat/stream -H 'content-type: application/json' -d '{"message": "stream me"}'
+
+curl -s $BASE/chat/batch -H 'content-type: application/json' \
+  -d '{"messages": ["a", "flaky: b", "fail: c"], "max_concurrency": 2}'
+
+curl -s $BASE/vectors/similarity -H 'content-type: application/json' \
+  -d '{"a": [1, 0], "b": [1, 1], "metric": "cosine"}'
+# {"metric":"cosine","value":0.7071...}   (1/&#8730;2)
+
+curl -s $BASE/statistics/bootstrap-ci -H 'content-type: application/json' \
+  -d '{"values": [2.1, 2.5, 1.9, 3.2, 2.8], "confidence": 0.95, "resamples": 2000, "seed": 7}'
+
+curl -s $BASE/chat -H 'content-type: application/json' -d '{"message": ""}'   # 422 problem+json</code></pre>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>What is the difference between a safe and an idempotent method? Give an example that is idempotent but not safe.</summary>
+          <p>Safe: the request asks for no state change. Idempotent: repeating it has the same intended effect as doing it
+            once. <code>PUT</code> and <code>DELETE</code> change state (not safe) but repeating them leaves the same state.</p></details>
+        <details><summary>Why does the contract use 422 instead of 400 for a blank message?</summary>
+          <p>The body is syntactically valid JSON of the right content type; it fails semantic validation. RFC 9110 defines
+            422 for content that is well-formed but cannot be processed; 400 is for malformed requests. One code for all
+            invalid input also simplifies clients.</p></details>
+        <details><summary>A client receives a problem with no <code>type</code> member. How must it interpret it?</summary>
+          <p>As <code>"about:blank"</code> (RFC 9457 §3.1.1): the problem has no extra semantics beyond the HTTP status
+            code, and the <code>title</code> should match the status's reason phrase in spirit.</p></details>
+        <details><summary>Why is a mid-stream LLM failure sent as an SSE <code>error</code> event rather than a 503?</summary>
+          <p>The 200 status line and headers have already been sent with the first chunk and cannot be changed. The error
+            must be reported in-band, and clients must treat a stream without a terminal <code>done</code>/<code>error</code>
+            event as truncated.</p></details>
+        <details><summary>Why validate <code>X-Request-ID</code> against a whitelist instead of echoing whatever arrives?</summary>
+          <p>Untrusted header values flow into logs and responses. A newline could forge log entries (log injection) and an
+            unbounded value wastes memory and log storage. The pattern <code>[A-Za-z0-9._-]{1,128}</code> allows typical ids
+            (UUIDs, trace ids) and nothing else.</p></details>
+        <details><summary>Why does the Java <code>RequestIdFilter</code> remove the MDC entry in <code>finally</code>?</summary>
+          <p>MDC is thread-local. Container threads (and carrier-mounted contexts) are reused, so a leftover value would
+            label the next request's logs with the wrong id.</p></details>
+        <details><summary>What changed between OpenAPI 3.0 and 3.1 that this contract relies on?</summary>
+          <p>3.1 uses full JSON Schema 2020-12, so nullability is expressed with type arrays such as
+            <code>type: [string, "null"]</code>, and keywords like <code>examples</code> and <code>exclusiveMinimum</code>
+            (as a number) follow JSON Schema.</p></details>
+        <details><summary>Why did the Java BDD suite fail only against the Python service, and how was it fixed?</summary>
+          <p>The JDK HttpClient defaults to HTTP/2 and, over cleartext, sends an <code>Upgrade: h2c</code> request that
+            uvicorn mishandled (400s, lost bodies), while Tomcat tolerated it. Pinning the test client to HTTP/1.1 fixed it.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc9110">RFC 9110: HTTP Semantics</a> (methods §9, status codes §15).</li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc9457">RFC 9457: Problem Details for HTTP APIs</a>.</li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc9113">RFC 9113: HTTP/2</a> (§3.1 on the deprecated h2c upgrade).</li>
+        <li><a href="https://spec.openapis.org/oas/v3.1.0">OpenAPI Specification 3.1.0</a>.</li>
+        <li><a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">WHATWG HTML Standard: Server-sent events</a>.</li>
+        <li>Roy T. Fielding, <em>Architectural Styles and the Design of Network-based Software Architectures</em>, PhD thesis, UC Irvine, 2000 (chapter 5: REST).</li>
+        <li><a href="https://fastapi.tiangolo.com/">FastAPI documentation</a> and <a href="https://docs.spring.io/spring-framework/reference/web/webmvc.html">Spring Framework reference: Web on Servlet Stack</a>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="05-concurrency.html"><small>Previous chapter</small>5. Concurrency &amp; resilience</a>
+        <a class="next" href="07-llm-basics.html"><small>Next chapter</small>7. Your first LLM call</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

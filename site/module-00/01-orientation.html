@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1. Orientation &amp; architecture · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="How the dual-track (Python and Java) RAG and AI Agents course works, the repository layout, the Module 0 bootcamp service, and the engineering standard every lab must meet.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html" aria-current="page">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 1</p>
+      <h1>1. Orientation &amp; architecture</h1>
+      <p class="lead">This course treats retrieval-augmented generation and AI agents as a scientific and an
+        engineering discipline at the same time. This chapter explains how the two language tracks fit together,
+        how the repository is organised, what you will build in Module 0, and the engineering standard every
+        piece of code in the course must meet - from the very first commit.</p>
+      <div class="meta">
+        <span class="badge">Reading ≈ 45 min</span>
+        <span class="badge">Setup ≈ 60 min</span>
+        <span class="badge python">Python track</span>
+        <span class="badge java">Java track</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Explain why the course is taught in two languages and how the primary/secondary track policy works.</li>
+          <li>Navigate the repository: where shared contracts, Python code, Java code, the site and CI live.</li>
+          <li>Describe the six endpoints of the Module 0 service and the concept each one teaches.</li>
+          <li>Explain "contract-first" development with one OpenAPI spec and one set of Gherkin features for two implementations.</li>
+          <li>State the Definition of Done that every lab submission must satisfy.</li>
+          <li>Install both toolchains and run every test suite and both containers on your own machine.</li>
+        </ul>
+      </section>
+
+      <h2 id="why-two-languages">Why two languages?</h2>
+      <p>Most research on RAG and agents is published with Python code: PyTorch, Hugging Face, notebooks and a
+        huge ecosystem of evaluation tools. Most production systems in banks, insurers, telecoms and governments,
+        however, run on the JVM - and the dominant search infrastructure (Lucene, Elasticsearch, OpenSearch, Solr)
+        is itself written in Java. A research scientist who can only prototype, or an engineer who can only
+        operate, is missing half of the job.</p>
+      <p>Teaching every concept twice has a second, less obvious benefit: it separates the <em>idea</em> from the
+        <em>library</em>. When the same bootstrap confidence interval is written with NumPy and with plain Java
+        arrays, and both are checked by the same acceptance tests, you can no longer confuse "how
+        <code>np.percentile</code> behaves" with "what a percentile is".</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Python track</th><th>Java track</th></tr></thead>
+          <tbody>
+            <tr><td>Role in the field</td><td>Research, training, experiments, most reference implementations</td><td>Enterprise backends, search infrastructure, regulated industries</td></tr>
+            <tr><td>Service framework in this course</td><td>FastAPI + uvicorn</td><td>Spring Boot 4 + Spring AI 2</td></tr>
+            <tr><td>Concurrency model</td><td><code>asyncio</code> event loop</td><td>Virtual threads (Project Loom)</td></tr>
+            <tr><td>Typing</td><td>Gradual: type hints checked by mypy (strict)</td><td>Static: enforced by the compiler</td></tr>
+            <tr><td>BDD runner</td><td>pytest-bdd</td><td>Cucumber JVM on the JUnit Platform</td></tr>
+            <tr><td>What you mostly learn</td><td>How to <em>discover</em> and <em>measure</em></td><td>How to <em>engineer</em> and <em>operate</em></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="track-policy">Primary and secondary tracks</h3>
+      <p>In Week 0 you choose a <strong>primary track</strong>. You complete every lab in that language. In the
+        <strong>secondary track</strong> you complete all cross-language exercises plus full implementations of
+        five core labs (3 search engine, 5 naive RAG, 11 ReAct agent, 12 MCP, 21 production hardening). Labs 10
+        and 18 are split by design: Python trains models, Java builds the data pipelines, environments and
+        serving - so everyone does both halves.</p>
+      <div class="callout tip">
+        <strong>Choosing your primary track</strong>
+        <p>Pick the language you will use at work or in your research group. If you are unsure, pick Python for a
+          research career and Java for a platform or backend career. The switch at the top of every page lets you
+          show only your track while reading, or both side by side when comparing.</p>
+      </div>
+
+      <h2 id="repository">The repository</h2>
+      <p>Everything - curriculum, code, site and pipelines - lives in one Git repository. Each module is
+        self-contained under <code>modules/NN-name/</code> and follows the same layout, so once you know Module 0
+        you know where everything is in Module 21.</p>
+      <div class="diagram">RAG_Agent/
+├── COURSE_OUTLINE.md            curriculum: 22 modules, labs, grading, schedule
+├── CLAUDE.md                    engineering rules for all code in the repo
+├── README.md
+├── site/                        this website (static HTML, deployable to Netlify or AWS)
+│   ├── index.html
+│   ├── assets/css, assets/js
+│   └── module-00/               the chapters you are reading
+├── modules/
+│   └── 00-bootcamp/
+│       ├── shared/              single source of truth for BOTH tracks
+│       │   ├── openapi.yaml     the API contract
+│       │   └── features/        Gherkin scenarios (*.feature)
+│       ├── python/              FastAPI service
+│       │   ├── pyproject.toml, uv.lock, Dockerfile
+│       │   ├── src/bootcamp/    api/ core/ domain/ infrastructure/ container.py main.py
+│       │   └── tests/           unit/ api/ contract/ bdd/ support/
+│       ├── java/                Spring Boot + Spring AI service
+│       │   ├── pom.xml, Dockerfile
+│       │   ├── src/main/java/com/ragcourse/bootcamp/   api/ config/ domain/ infrastructure/
+│       │   └── src/test/java/com/ragcourse/bootcamp/   api/ bdd/ domain/ infrastructure/
+│       └── compose.yaml         runs both services side by side
+└── .github/workflows/
+    └── module-00-bootcamp.yml   CI/CD: test, build, cross-test, publish</div>
+
+      <div class="callout theory">
+        <strong>Why a monorepo?</strong>
+        <p>The shared contract (<code>openapi.yaml</code>) and the shared behaviour specification
+          (<code>features/</code>) must change atomically with both implementations. In a single repository one
+          pull request updates the contract, the Python code and the Java code together, and CI proves all three
+          still agree before the change can merge. Splitting them across repositories would turn every contract
+          change into a multi-repository release-coordination problem.</p>
+      </div>
+
+      <h2 id="service">The Module 0 service</h2>
+      <p>You will build - or, in Module 0, study and extend - a small service that is deliberately shaped like a
+        real production system. It exposes six endpoints. Each one exists to teach one foundational concept you
+        will need again and again later in the course.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Endpoint</th><th>What it does</th><th>Why it is here</th><th>Used again in</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET /health</code></td><td>Returns <code>{"status": "UP"}</code></td><td>Container health checks, readiness probes, smoke tests</td><td>Every lab</td></tr>
+            <tr><td><code>POST /chat</code></td><td>Sends one message to the configured LLM</td><td>Provider abstraction, error mapping, fake LLMs for tests</td><td>Labs 5-21</td></tr>
+            <tr><td><code>POST /chat/stream</code></td><td>Streams the reply as Server-Sent Events</td><td>Token streaming, in-band error reporting</td><td>Labs 5, 15, 21</td></tr>
+            <tr><td><code>POST /chat/batch</code></td><td>Many messages concurrently, bounded concurrency, retries</td><td>Rate limits, backoff with jitter, partial failure</td><td>Labs 9, 10, 13, 19</td></tr>
+            <tr><td><code>POST /vectors/similarity</code></td><td>Cosine, dot product or Euclidean distance</td><td>The core operation of semantic search</td><td>Labs 2-8</td></tr>
+            <tr><td><code>POST /statistics/bootstrap-ci</code></td><td>Percentile bootstrap CI of a mean</td><td>No metric is reported without its uncertainty</td><td>Labs 3, 6, 7, 9, 19</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Both implementations read the same <code>BOOTCAMP_*</code> environment variables, so a deployment
+        configuration works unchanged for either language:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>BOOTCAMP_LLM_PROVIDER</code></td><td><code>fake</code></td><td><code>fake</code> (deterministic, offline) or <code>openai</code> (any OpenAI-compatible endpoint)</td></tr>
+            <tr><td><code>BOOTCAMP_LLM_BASE_URL</code></td><td><code>http://localhost:11434/v1</code></td><td>API root including <code>/v1</code> (the default is a local Ollama)</td></tr>
+            <tr><td><code>BOOTCAMP_LLM_MODEL</code></td><td><code>llama3.2</code></td><td>Model name sent to the provider</td></tr>
+            <tr><td><code>BOOTCAMP_LLM_API_KEY</code></td><td><code>not-set</code></td><td>Secret - set it in a local <code>.env</code>, never commit it</td></tr>
+            <tr><td><code>BOOTCAMP_LLM_TIMEOUT_SECONDS</code></td><td><code>60</code></td><td>Provider call timeout</td></tr>
+            <tr><td><code>BOOTCAMP_BATCH_MAX_CONCURRENCY</code></td><td><code>4</code></td><td>Default in-flight limit for <code>/chat/batch</code></td></tr>
+            <tr><td><code>BOOTCAMP_RETRY_MAX_ATTEMPTS</code></td><td><code>3</code></td><td>Attempts per message (first try included)</td></tr>
+            <tr><td><code>BOOTCAMP_RETRY_BASE_DELAY_SECONDS</code></td><td><code>0.05</code></td><td>Base of the exponential backoff</td></tr>
+            <tr><td><code>BOOTCAMP_RETRY_MAX_DELAY_SECONDS</code></td><td><code>2.0</code></td><td>Cap on a single backoff delay</td></tr>
+            <tr><td><code>BOOTCAMP_LOG_LEVEL</code></td><td><code>INFO</code></td><td>Log level for structured JSON logs</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="fake-provider">The fake LLM provider</h3>
+      <p>By default the service talks to a <em>fake</em> LLM that replies <code>"Echo: &lt;message&gt;"</code>.
+        It also simulates failures: messages starting with <code>flaky:</code> fail on the first call and succeed
+        on the retry; messages starting with <code>fail:</code> always fail with a transient error. This makes the
+        retry logic, the batch endpoint and the error mapping testable deterministically, for free, without a
+        network. Chapter <a href="07-llm-basics.html">7</a> explains when and how to switch to a real model.</p>
+
+      <h2 id="contract-first">Contract-first: one specification, two implementations</h2>
+      <p>The single most important design decision in this module is that <strong>the contract comes first and
+        is shared</strong>. Two artefacts in <code>shared/</code> define the service; neither language owns them.</p>
+      <div class="two-col">
+        <div class="card">
+          <h3>openapi.yaml - the <em>shape</em></h3>
+          <p>Paths, methods, request and response schemas, status codes, the problem-details error format and the
+            SSE event format. It answers "what does a valid request and response look like?".</p>
+        </div>
+        <div class="card">
+          <h3>features/*.feature - the <em>behaviour</em></h3>
+          <p>Gherkin scenarios in business language: "a transient failure is retried and then succeeds". They
+            answer "what must the service actually do?".</p>
+        </div>
+      </div>
+      <p>The Python suite (pytest-bdd) and the Java suite (Cucumber) both bind step definitions to the
+        <em>same</em> feature files. Each suite can run in two modes:</p>
+      <ul>
+        <li><strong>In-process</strong> (default): against its own application - FastAPI's <code>TestClient</code>
+          or Spring Boot on a random port.</li>
+        <li><strong>Black-box</strong>: set <code>BOOTCAMP_BASE_URL</code> and the steps talk real HTTP to any
+          running service. CI uses this to run the Python suite against the Java container and the Java suite
+          against the Python container.</li>
+      </ul>
+      <div class="diagram">                 features/*.feature (17 scenarios)
+                 /                          \
+        pytest-bdd steps                Cucumber steps
+        (tests/bdd/steps)          (src/test/java/.../bdd/steps)
+          |          \               /          |
+          |           \_____  ______/           |
+          v                 \/                  v
+   Python service    &lt;--cross-check--&gt;    Java service
+     :8000                                    :8080</div>
+      <div class="callout theory">
+        <strong>Why cross-language testing catches real bugs</strong>
+        <p>When this module was built, the Java Cucumber suite failed against the <em>Python</em> service even
+          though it passed against Java. The cause: the JDK's <code>HttpClient</code> defaults to HTTP/2 and sends
+          an <code>Upgrade: h2c</code> handshake on plain <code>http://</code>; Tomcat accepts it but uvicorn
+          rejects it on requests with a body. No single-language test suite could have found this. The fix - pin
+          the test client to HTTP/1.1 - is documented in <code>ApiClient.java</code>. Interoperability defects
+          only appear at the boundary, so we test at the boundary.</p>
+      </div>
+
+      <h2 id="engineering-standard">Engineering standard: Dockerized, deployable, testable from day one</h2>
+      <p>No code in this course is "notebook-only" or "works on my machine". Every lab is a containerized service
+        with automated tests and a deployment pipeline from its first commit. Notebooks are welcome for
+        exploration and plotting, but the code they call must live in the service package.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Test level</th><th>Python track</th><th>Java track</th></tr></thead>
+          <tbody>
+            <tr><td>Unit</td><td>pytest (<code>tests/unit</code>)</td><td>JUnit 5 + AssertJ (<code>domain/</code>, <code>infrastructure/</code>)</td></tr>
+            <tr><td>API</td><td>FastAPI <code>TestClient</code> (<code>tests/api</code>)</td><td>MockMvcTester with <code>@SpringBootTest</code> (<code>api/</code>)</td></tr>
+            <tr><td>Contract</td><td>Every <code>openapi.yaml</code> operation exists with the same <code>operationId</code></td><td>Every <code>openapi.yaml</code> operation is routed (not 404/405)</td></tr>
+            <tr><td>BDD / acceptance</td><td>pytest-bdd on <code>shared/features</code></td><td>Cucumber on <code>shared/features</code></td></tr>
+            <tr><td>Smoke</td><td colspan="2">Docker health check on <code>/health</code>; <code>docker compose up --wait</code> fails if a container is unhealthy</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="definition-of-done">Definition of Done</h3>
+      <p>A lab is finished - and gradable - only when every box is ticked:</p>
+      <ul class="checklist">
+        <li><code>docker compose up</code> starts the Python and Java services with no manual steps.</li>
+        <li>Both services implement the lab's shared OpenAPI contract.</li>
+        <li>All test levels pass in CI, and the shared acceptance tests pass against <em>both</em> containers.</li>
+        <li>Images build from pinned dependencies, run as a non-root user, and contain no secrets.</li>
+        <li>The service is deployed: Docker Compose at minimum; a cloud container platform for designated labs.</li>
+        <li>The README explains how to run, test and deploy.</li>
+      </ul>
+      <div class="callout warning">
+        <strong>A lab that does not build and run in Docker is not graded</strong>
+        <p>This sounds strict; it is how professional teams work. "It runs on my laptop" hides missing
+          dependencies, undeclared environment variables and platform-specific paths. A container that passes its
+          tests in CI is a reproducible artefact anyone can run.</p>
+      </div>
+
+      <h2 id="toolchain">Installing the toolchain</h2>
+      <p>Install everything once; all later modules reuse it.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>Version used</th><th>Needed by</th><th>Check</th></tr></thead>
+          <tbody>
+            <tr><td>Git</td><td>any recent</td><td>both</td><td><code>git --version</code></td></tr>
+            <tr><td>Docker Engine / Desktop with Compose</td><td>recent, Compose v2</td><td>both</td><td><code>docker compose version</code></td></tr>
+            <tr><td>Python</td><td>3.12+</td><td>Python track</td><td><code>python --version</code></td></tr>
+            <tr><td>uv</td><td>0.14</td><td>Python track</td><td><code>uv --version</code></td></tr>
+            <tr><td>JDK (Eclipse Temurin)</td><td>21 LTS</td><td>Java track</td><td><code>java -version</code></td></tr>
+            <tr><td>Maven</td><td>3.6.3+ (CI uses 3.9)</td><td>Java track</td><td><code>mvn -v</code></td></tr>
+            <tr><td>IDE</td><td>VS Code / PyCharm; IntelliJ IDEA</td><td>both</td><td>-</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout tip">
+        <strong>You do not need both toolchains to run both services</strong>
+        <p>Docker builds each service inside its own build image (a Python image with uv, a Maven image with a
+          JDK). With only Docker installed you can already run <code>docker compose up --build</code>. You need the
+          local toolchain for fast test feedback while developing.</p>
+      </div>
+
+      <h2 id="first-run">First run</h2>
+      <p>Clone the repository, then prove that everything is green <em>before</em> you change anything. If a
+        fresh clone is not green, fix your environment first - otherwise you cannot tell your bugs from setup
+        problems.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># from the repository root</span>
+cd modules/00-bootcamp/python
+uv sync                         <span class="c"># create .venv from uv.lock (runtime + dev groups)</span>
+uv run ruff check .             <span class="c"># lint</span>
+uv run ruff format --check .    <span class="c"># formatting</span>
+uv run mypy                     <span class="c"># strict type check of src/</span>
+uv run pytest --cov             <span class="c"># unit, API, contract and BDD tests + coverage gate (85%)</span>
+
+<span class="c"># run the service locally with auto-reload</span>
+uv run uvicorn bootcamp.main:create_app --factory --reload
+curl -s localhost:8000/health</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># from the repository root</span>
+cd modules/00-bootcamp/java
+mvn verify                      <span class="c"># compile + unit, API, contract and Cucumber tests</span>
+
+<span class="c"># run the service locally</span>
+mvn spring-boot:run
+curl -s localhost:8080/health
+
+<span class="c"># the Cucumber HTML report</span>
+<span class="c">#   target/cucumber-report.html</span></code></pre></div>
+      </div>
+
+      <p>Then run both services in containers and execute every acceptance suite against every container -
+        exactly what CI does:</p>
+      <pre><code>cd modules/00-bootcamp
+docker compose up --build --wait          # builds both images, waits for health checks
+
+# Python suite against both containers
+(cd python &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd)
+(cd python &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd)
+
+# Java suite against both containers
+(cd java &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8080 mvn test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false)
+(cd java &amp;&amp; BOOTCAMP_BASE_URL=http://localhost:8000 mvn test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false)
+
+docker compose down</code></pre>
+      <div class="callout warning">
+        <strong>Windows users</strong>
+        <p>Run the commands in Git Bash or WSL. In PowerShell, set environment variables with
+          <code>$env:BOOTCAMP_BASE_URL="http://localhost:8080"</code> before the command instead of the
+          <code>VAR=value command</code> prefix.</p>
+      </div>
+
+      <h2 id="how-chapters-fit">How the chapters fit together</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Chapter</th><th>Answers the question</th><th>Main files</th></tr></thead>
+          <tbody>
+            <tr><td><a href="02-math-foundations.html">2. Math</a></td><td>What are we computing, and how sure are we?</td><td><code>vector_math.py</code>, <code>statistics.py</code>, <code>VectorMath.java</code>, <code>BootstrapStatistics.java</code></td></tr>
+            <tr><td><a href="03-python-essentials.html">3. Python</a> / <a href="04-java-essentials.html">4. Java</a></td><td>Which language features make this code safe and readable?</td><td>whole service</td></tr>
+            <tr><td><a href="05-concurrency.html">5. Concurrency</a></td><td>How do we do many slow things at once, safely?</td><td><code>services.py</code>, <code>retry.py</code>, <code>BatchChatService.java</code>, <code>Retrier.java</code></td></tr>
+            <tr><td><a href="06-http-apis.html">6. HTTP</a></td><td>What does a good API contract look like?</td><td><code>openapi.yaml</code>, <code>errors.py</code>, <code>ApiExceptionHandler.java</code></td></tr>
+            <tr><td><a href="07-llm-basics.html">7. LLM</a></td><td>How do we talk to models without depending on a vendor?</td><td><code>ports.py</code>, <code>openai_compatible.py</code>, <code>SpringAiLlmClient.java</code></td></tr>
+            <tr><td><a href="08-numerics-tensors.html">8. Numerics</a></td><td>What can go wrong with floating point and tensors?</td><td><code>vector_math.py</code>, <code>VectorMath.java</code></td></tr>
+            <tr><td><a href="09-architecture.html">9. Architecture</a></td><td>Where does each piece of code belong?</td><td><code>container.py</code>, <code>ServiceConfiguration.java</code></td></tr>
+            <tr><td><a href="10-testing-bdd.html">10. Testing</a></td><td>How do we know it works - in both languages?</td><td><code>shared/features</code>, <code>tests/</code>, <code>src/test</code></td></tr>
+            <tr><td><a href="11-docker.html">11. Docker</a> / <a href="12-cicd-deploy.html">12. CI/CD</a></td><td>How does it run anywhere, and how does it ship?</td><td><code>Dockerfile</code>s, <code>compose.yaml</code>, workflow</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Why does the course insist on implementing each concept in both Python and Java?</summary>
+          <p>Because research and production live in different ecosystems, and because two independent
+            implementations checked by the same tests separate the concept from any one library's behaviour. It
+            also trains you to design language-neutral contracts, which is what real multi-team systems need.</p></details>
+        <details><summary>Which artefacts are the single source of truth for the service, and why are they outside both language folders?</summary>
+          <p><code>shared/openapi.yaml</code> (shape) and <code>shared/features/*.feature</code> (behaviour). Keeping
+            them outside <code>python/</code> and <code>java/</code> makes clear that neither implementation owns the
+            contract; both must conform to it.</p></details>
+        <details><summary>What does setting <code>BOOTCAMP_BASE_URL</code> change in the BDD suites?</summary>
+          <p>It switches the step definitions from in-process mode (TestClient or Spring Boot on a random port) to
+            black-box mode, where they send real HTTP requests to whatever service lives at that URL - including the
+            other language's container.</p></details>
+        <details><summary>Why is the default LLM provider a fake one?</summary>
+          <p>Tests must be deterministic, fast, free and offline. The fake replies predictably and can simulate
+            transient and persistent failures, so retries and error mapping are testable without a network or an
+            API bill. Real-model tests are tagged and run separately.</p></details>
+        <details><summary>Name three items of the Definition of Done.</summary>
+          <p>Any three of: starts with <code>docker compose up</code>; implements the shared OpenAPI contract; all
+            tests pass in CI and acceptance tests pass against both containers; pinned dependencies, non-root, no
+            secrets in images; deployed; README explains run/test/deploy.</p></details>
+        <details><summary>A cross-language test fails only when the Java suite targets the Python container. What class of defect is this most likely to be?</summary>
+          <p>An interoperability defect at the protocol boundary (HTTP version negotiation, header handling,
+            serialization details such as nulls or number formats) rather than a business-logic bug - each side
+            passes its own suite. The h2c upgrade problem described above is a real example.</p></details>
+        <details><summary>Why should you run the full test suite on a fresh clone before making changes?</summary>
+          <p>To establish a known-good baseline. If you skip it, a failing test after your change could be caused by
+            your environment rather than your code, and you cannot tell which.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Adam Wiggins - <a href="https://12factor.net/">The Twelve-Factor App</a> (configuration in the environment, disposability, dev/prod parity).</li>
+        <li>OpenAPI Initiative - <a href="https://spec.openapis.org/oas/v3.1.0">OpenAPI Specification 3.1</a>.</li>
+        <li>Cucumber - <a href="https://cucumber.io/docs/gherkin/reference/">Gherkin reference</a>.</li>
+        <li>Nicole Forsgren, Jez Humble, Gene Kim - <em>Accelerate: The Science of Lean Software and DevOps</em> (IT Revolution, 2018).</li>
+        <li>Jez Humble, David Farley - <em>Continuous Delivery</em> (Addison-Wesley, 2010).</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="index.html"><small>Previous</small>Module overview</a>
+        <a class="next" href="02-math-foundations.html"><small>Next chapter</small>2. Mathematical foundations</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

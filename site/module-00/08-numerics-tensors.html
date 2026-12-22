@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8. Numerics &amp; tensors · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Floating point, precision formats for embeddings, NumPy vectorization and broadcasting, Java loops and the Vector API, tensors and autograd, and how to measure performance.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}};</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html" aria-current="page">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 8. Numerics &amp; tensors</p>
+      <h1>8. Numerics &amp; tensors</h1>
+      <p class="lead">Embeddings are arrays of floating-point numbers, retrieval is mostly matrix multiplication, and
+        neural networks are tensors plus automatic differentiation. Getting the numerics right - precision, memory,
+        vectorization, and honest benchmarking - is what separates a toy from a system that ranks a billion vectors
+        correctly.</p>
+      <div class="meta">
+        <span class="badge">≈ 90 minutes</span>
+        <span class="badge">Prerequisites: chapter 2</span>
+        <span class="badge python">NumPy · PyTorch (optional)</span>
+        <span class="badge java">double[] · Vector API · DJL / ONNX Runtime</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Explain the IEEE 754 binary64 and binary32 formats, machine epsilon, rounding, and why floating-point addition is not associative.</li>
+          <li>Recognize catastrophic cancellation and justify why <code>/vectors/similarity</code> clips cosine to \([-1, 1]\) and why tests compare with tolerances.</li>
+          <li>Choose between float64, float32, float16 and bfloat16, and compute the memory of an embedding index.</li>
+          <li>Write vectorized NumPy code, use broadcasting, and express top-k retrieval as a matrix product.</li>
+          <li>Explain how the JVM optimizes plain <code>double[]</code> loops and what the Vector API adds.</li>
+          <li>Define tensors (shape, rank, dtype, device) and explain reverse-mode automatic differentiation with a worked gradient.</li>
+          <li>Measure performance correctly with warm-up, repetitions and the right tool (<code>timeit</code>, JMH).</li>
+        </ul>
+      </section>
+
+      <h2 id="floating-point">Floating point: numbers that are almost right</h2>
+      <p>A computer cannot store every real number. IEEE 754 represents a number as sign, exponent and fraction
+        (mantissa):</p>
+      \[ x = (-1)^{s} \times 1.f \times 2^{\,e - \text{bias}} \]
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Format</th><th>Bits (sign / exponent / fraction)</th><th>Decimal digits</th><th>Machine epsilon \(\varepsilon\)</th><th>Largest finite</th></tr></thead>
+          <tbody>
+            <tr><td>binary64 (<code>double</code>, <code>float64</code>)</td><td>1 / 11 / 52</td><td>≈ 15-16</td><td>\(2^{-52} \approx 2.2\times10^{-16}\)</td><td>\(\approx 1.8\times10^{308}\)</td></tr>
+            <tr><td>binary32 (<code>float</code>, <code>float32</code>)</td><td>1 / 8 / 23</td><td>≈ 7</td><td>\(2^{-23} \approx 1.2\times10^{-7}\)</td><td>\(\approx 3.4\times10^{38}\)</td></tr>
+            <tr><td>binary16 (<code>float16</code>)</td><td>1 / 5 / 10</td><td>≈ 3</td><td>\(2^{-10} \approx 9.8\times10^{-4}\)</td><td>65504</td></tr>
+            <tr><td>bfloat16</td><td>1 / 8 / 7</td><td>≈ 2-3</td><td>\(2^{-7} \approx 7.8\times10^{-3}\)</td><td>\(\approx 3.4\times10^{38}\)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Machine epsilon</strong> is the gap between 1 and the next representable number. Every basic
+        operation is correctly rounded: the computed result equals the exact result times \((1 + \delta)\) with
+        \(|\delta| \le \varepsilon/2\). Each individual operation is therefore very accurate - but errors
+        <em>accumulate</em> and can be <em>amplified</em>.</p>
+
+      <h3 id="non-associative">Addition is not associative</h3>
+      <pre><code>&gt;&gt;&gt; (0.1 + 0.2) + 0.3
+0.6000000000000001
+&gt;&gt;&gt; 0.1 + (0.2 + 0.3)
+0.6
+&gt;&gt;&gt; (1e16 + 1.0) - 1e16      # the 1.0 is lost: it is below half an ulp of 1e16
+0.0</code></pre>
+      <p>Because rounding happens after every operation, the order of a sum changes its result. NumPy's
+        <code>np.dot</code> and <code>np.sum</code> use pairwise or blocked summation (and BLAS libraries use SIMD
+        with several partial sums), while a straight Java loop adds left to right. For the small integer vectors in
+        our BDD scenarios both are exact; for long real-valued vectors they can differ in the last few bits. This is
+        also why GPU inference is not bit-reproducible: parallel reductions add in varying orders
+        (<a href="07-llm-basics.html#determinism">chapter 7</a>).</p>
+
+      <h3 id="cancellation">Catastrophic cancellation</h3>
+      <p>Subtracting two nearly equal numbers keeps their error but cancels their leading digits, so the
+        <em>relative</em> error explodes. The textbook example is the one-pass variance formula
+        \(\operatorname{Var}(x) = \mathbb{E}[x^2] - (\mathbb{E}[x])^2\): for data like \(10^9 + \{1, 2, 3\}\) in float64
+        both terms are around \(10^{18}\) and their difference (about 0.67) is swamped by rounding. Stable algorithms
+        (two-pass, or Welford's online algorithm) subtract the mean first.</p>
+
+      <div class="callout theory">
+        <strong>Why <code>similarity()</code> clips cosine to \([-1, 1]\)</strong>
+        <p>Mathematically \(\cos\theta = \frac{a\cdot b}{\|a\|\,\|b\|} \in [-1, 1]\) by the Cauchy-Schwarz inequality.
+          Computed in floating point, the numerator and the two norms each carry rounding error, so for nearly parallel
+          vectors the ratio can come out as <code>1.0000000000000002</code>. That is harmless for ranking but fatal for
+          anything downstream that assumes the bound - <code>arccos</code> of it returns NaN, and a test asserting
+          <code>&lt;= 1</code> fails. Both tracks therefore clip:</p>
+      </div>
+
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/vector_math.py (excerpt)
+case SimilarityMetric.COSINE:
+    norm_a, norm_b = np.linalg.norm(va), np.linalg.norm(vb)
+    if norm_a == 0.0 or norm_b == 0.0:
+        raise DomainValidationError("cosine similarity is undefined for a zero vector")
+    # Clip: floating-point rounding can push the value slightly outside [-1, 1].
+    return float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java (excerpt)
+private static double cosine(double[] a, double[] b) {
+    double normA = norm(a);
+    double normB = norm(b);
+    if (normA == 0.0 || normB == 0.0) {
+        throw new DomainValidationException("cosine similarity is undefined for a zero vector");
+    }
+    // Clip: floating-point rounding can push the value slightly outside [-1, 1].
+    return Math.max(-1.0, Math.min(1.0, dot(a, b) / (normA * normB)));
+}</code></pre></div>
+      </div>
+
+      <p>Both implementations also reject non-finite input (<code>NaN</code>, <code>inf</code>) up front, because a
+        single NaN silently poisons every sum it touches - and <code>NaN</code> compares false with everything, so it
+        can quietly break sorting and top-k selection.</p>
+
+      <h3 id="tolerances">Tests compare with tolerances</h3>
+      <p>Never assert exact equality on computed floats. Choose an <em>absolute</em> tolerance when values are near
+        zero and a <em>relative</em> one for large magnitudes; pick it from the problem, not by trial and error. The
+        course tests use:</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># tests/unit/test_vector_math.py
+assert similarity(a, b, metric) == pytest.approx(expected, abs=1e-12)
+
+# tests/bdd/steps/vector_steps.py - looser, because the value crossed JSON and HTTP
+assert response.json()["value"] == pytest.approx(float(value), abs=1e-9)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// VectorMathTest.java
+assertThat(VectorMath.similarity(a, b, metric)).isCloseTo(expected, within(1e-12));
+
+// bdd/steps/VectorSteps.java
+assertThat(context.response().json().get("value").asDouble()).isCloseTo(value, within(1e-9));</code></pre></div>
+      </div>
+      <p>The cosine of \((1,2,3)\) and \((2,4,6)\) is exactly 1 in real arithmetic, but \(\sqrt{14}\times\sqrt{56}\) is
+        not exactly 28 in binary64 - so the shared feature says "approximately 1.0", and that word is load-bearing.</p>
+
+      <h2 id="precision-choice">Choosing a precision for embeddings and models</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Format</th><th>Typical use</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td>float64</td><td>Statistics, evaluation metrics, our API math</td><td>Accuracy is cheap at small scale; avoids surprising errors in sums over many terms.</td></tr>
+            <tr><td>float32</td><td>Stored embeddings, CPU inference, FAISS / vector DB default</td><td>Ranking by similarity needs ~3-4 correct digits; float32 gives 7 at half the memory.</td></tr>
+            <tr><td>float16</td><td>GPU inference, compact storage</td><td>Small range (max 65504) can overflow in activations; fine for normalized embeddings.</td></tr>
+            <tr><td>bfloat16</td><td>Training and inference of large models</td><td>Same exponent range as float32 (no overflow surprises) with fewer fraction bits; gradients tolerate the noise.</td></tr>
+            <tr><td>int8 / binary</td><td>Quantized vector indexes (later modules)</td><td>4x-32x less memory, then rescore the top candidates at higher precision.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="memory-math">Memory math for an embedding index</h3>
+      \[ \text{bytes} = N \times d \times b \]
+      <p>with \(N\) vectors, \(d\) dimensions and \(b\) bytes per component. For 10 million chunks embedded with a
+        1024-dimensional model:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Precision</th><th>Bytes per component</th><th>Raw size</th></tr></thead>
+          <tbody>
+            <tr><td>float64</td><td>8</td><td>\(10^7 \times 1024 \times 8 \approx 82\) GB</td></tr>
+            <tr><td>float32</td><td>4</td><td>≈ 41 GB</td></tr>
+            <tr><td>float16 / bfloat16</td><td>2</td><td>≈ 20 GB</td></tr>
+            <tr><td>int8</td><td>1</td><td>≈ 10 GB</td></tr>
+            <tr><td>binary (1 bit)</td><td>1/8</td><td>≈ 1.3 GB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The graph or cluster structures of an approximate-nearest-neighbour index add more on top. Memory, not compute, is
+        usually what decides how retrieval is deployed.</p>
+
+      <h2 id="numpy">NumPy: vectorized thinking</h2>
+      <p>An <code>ndarray</code> is a block of memory plus a <em>dtype</em>, a <em>shape</em> and <em>strides</em>
+        (how many bytes to jump per axis). Operations on whole arrays run in compiled C (and often SIMD or BLAS),
+        instead of the Python interpreter executing bytecode for every element.</p>
+
+      <span class="code-label">Illustrative (not part of the service): loop vs vectorized dot product</span>
+      <pre><code>import numpy as np
+
+rng = np.random.default_rng(0)
+a, b = rng.standard_normal(1_000_000), rng.standard_normal(1_000_000)
+
+def dot_loop(a, b):
+    total = 0.0
+    for x, y in zip(a, b):      # one interpreter round-trip per element
+        total += x * y
+    return total
+
+dot_loop(a, b)   # on the order of a hundred milliseconds
+np.dot(a, b)     # on the order of a millisecond or less - BLAS, SIMD, no interpreter</code></pre>
+      <p>The service code follows this style: <code>vector_math.py</code> converts lists with
+        <code>np.asarray(values, dtype=np.float64)</code>, then uses <code>np.dot</code>, <code>np.linalg.norm</code>
+        and <code>np.clip</code>; <code>statistics.py</code> draws all bootstrap indices at once.</p>
+
+      <h3 id="broadcasting">Broadcasting</h3>
+      <p>When shapes differ, NumPy aligns them from the right; an axis of size 1 is stretched to match. No copy is
+        made - the stretched axis gets stride 0.</p>
+      <div class="diagram" role="img" aria-label="Broadcasting shapes">D: (n_docs, d)     ->  normalise rows:  D / np.linalg.norm(D, axis=1, keepdims=True)
+                                                (n_docs, d) / (n_docs, 1)  ->  (n_docs, d)
+indices: (resamples, n)  ->  data[indices] gathers -> (resamples, n) -> .mean(axis=1) -> (resamples,)</div>
+      <p>The second line is exactly the bootstrap in <code>src/bootcamp/domain/statistics.py</code>:</p>
+      <pre><code>rng = np.random.default_rng(seed)
+indices = rng.integers(0, data.size, size=(resamples, data.size))
+means = data[indices].mean(axis=1)
+
+alpha = 1.0 - confidence
+lower, upper = np.percentile(means, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])</code></pre>
+      <p>One call creates a <code>resamples x n</code> index matrix, fancy indexing gathers the samples, and a
+        reduction along axis 1 produces all bootstrap means. This is why the API caps
+        <code>resamples x len(values)</code> at 5,000,000 (<code>MAX_WORK</code>): vectorization trades memory for
+        speed, and the index matrix alone is 40 MB at that size.</p>
+
+      <h3 id="matmul-retrieval">Top-k retrieval is a matrix product</h3>
+      <p>If query vectors \(Q \in \mathbb{R}^{m\times d}\) and document vectors \(D \in \mathbb{R}^{n\times d}\) are
+        L2-normalized, every cosine similarity is one entry of</p>
+      \[ S = Q D^{\top} \in \mathbb{R}^{m \times n}, \qquad S_{ij} = \cos(q_i, d_j). \]
+      <span class="code-label">Illustrative (not part of the service): exact brute-force retrieval</span>
+      <pre><code>def normalize(x: np.ndarray) -&gt; np.ndarray:
+    return x / np.linalg.norm(x, axis=1, keepdims=True)
+
+Q, D = normalize(queries.astype(np.float32)), normalize(docs.astype(np.float32))
+scores = Q @ D.T                                        # (m, n) cosine similarities
+k = 10
+top = np.argpartition(-scores, k, axis=1)[:, :k]        # O(n) selection, unordered
+order = np.take_along_axis(scores, top, 1).argsort(axis=1)[:, ::-1]
+top_k = np.take_along_axis(top, order, 1)               # indices of the best k, best first</code></pre>
+      <p>This exact search is the baseline every approximate index is measured against. Two details
+        matter: normalizing once turns cosine into a dot product (cheaper per query), and
+        <code>argpartition</code> finds the top k in linear time instead of sorting all \(n\) scores.</p>
+
+      <h3 id="rng">Reproducible randomness</h3>
+      <p>Use <code>np.random.default_rng(seed)</code> (a <code>Generator</code> backed by PCG64), not the legacy global
+        <code>np.random.seed</code>. Passing a generator around makes the source of randomness explicit, keeps
+        independent components from disturbing each other's streams, and is thread-safe per instance. The service
+        accepts an optional <code>seed</code> in <code>POST /statistics/bootstrap-ci</code>; the unit test
+        <code>test_same_seed_gives_identical_results</code> checks that the same seed reproduces the same interval.
+        Java uses <code>new SplittableRandom(seed)</code> for the same purpose. The two generators are different
+        algorithms, so the two tracks give <em>different</em> intervals for the same seed - which is why the shared
+        BDD scenarios assert properties (the interval contains the mean, lies within the data range) instead of exact
+        bounds.</p>
+
+      <h2 id="java-numerics">Java: plain loops, the JIT and the Vector API</h2>
+      <p>Java has no built-in ndarray, so <code>VectorMath</code> uses explicit loops over <code>double[]</code>:</p>
+      <pre><code>// src/main/java/com/ragcourse/bootcamp/domain/service/VectorMath.java (excerpt)
+static double dot(double[] a, double[] b) {
+    double sum = 0.0;
+    for (int i = 0; i &lt; a.length; i++) {
+        sum += a[i] * b[i];
+    }
+    return sum;
+}</code></pre>
+      <p>This is far faster than it looks. HotSpot first interprets the method, counts how often it runs, then
+        compiles hot code with the C2 JIT compiler using runtime profile information: it removes bounds checks it can
+        prove unnecessary, unrolls the loop, and auto-vectorizes simple loops into SIMD instructions where it can. One
+        catch: Java guarantees strict left-to-right floating-point semantics, so the JIT may not reorder a
+        floating-point <em>reduction</em> like <code>sum += a[i] * b[i]</code> into several partial sums - that would
+        change the result. Element-wise loops vectorize readily; reductions often do not.</p>
+
+      <h3 id="vector-api">The Vector API</h3>
+      <p>The Vector API (<code>jdk.incubator.vector</code>, incubating since JDK 16) lets you <em>explicitly</em>
+        request SIMD operations that compile to the CPU's vector instructions, with a portable fallback. Because you
+        write the lane-wise partial sums yourself, you opt in to the different summation order.</p>
+      <span class="code-label">Illustrative only - NOT part of the service (needs <code>--add-modules jdk.incubator.vector</code> at compile and run time)</span>
+      <pre><code>import jdk.incubator.vector.DoubleVector;
+import jdk.incubator.vector.VectorOperators;
+import jdk.incubator.vector.VectorSpecies;
+
+static final VectorSpecies&lt;Double&gt; SPECIES = DoubleVector.SPECIES_PREFERRED;
+
+static double dotSimd(double[] a, double[] b) {
+    DoubleVector acc = DoubleVector.zero(SPECIES);
+    int i = 0;
+    int upper = SPECIES.loopBound(a.length);
+    for (; i &lt; upper; i += SPECIES.length()) {
+        DoubleVector va = DoubleVector.fromArray(SPECIES, a, i);
+        DoubleVector vb = DoubleVector.fromArray(SPECIES, b, i);
+        acc = va.fma(vb, acc);                  // acc += va * vb, lane by lane
+    }
+    double sum = acc.reduceLanes(VectorOperators.ADD);
+    for (; i &lt; a.length; i++) {                // scalar tail
+        sum += a[i] * b[i];
+    }
+    return sum;
+}</code></pre>
+
+      <div class="callout tip">
+        <strong>Why the course service keeps plain loops</strong>
+        <p>The API vectors are tiny and dominated by HTTP and JSON costs, so SIMD would not be measurable; plain loops
+          are readable and match the formulas; and an incubator module adds compiler and runtime flags to every build,
+          test and container. Optimize where a profiler says time goes - brute-force search over millions of
+          vectors in later labs is where the Vector API becomes worth it.</p>
+      </div>
+
+      <h2 id="tensors">Tensors</h2>
+      <p>A <strong>tensor</strong> in deep learning is an n-dimensional array with four defining properties:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Property</th><th>Meaning</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td>rank</td><td>number of axes</td><td>scalar 0, vector 1, matrix 2, batch of token embeddings 3</td></tr>
+            <tr><td>shape</td><td>size of each axis</td><td><code>(batch, seq_len, hidden)</code> = <code>(32, 512, 768)</code></td></tr>
+            <tr><td>dtype</td><td>element type</td><td><code>float32</code>, <code>bfloat16</code>, <code>int64</code> token IDs</td></tr>
+            <tr><td>device</td><td>where the memory lives</td><td>CPU, CUDA GPU, Apple MPS</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Most deep-learning bugs are shape bugs. Write the expected shape next to each line of model code and assert
+        it in tests; operations between tensors on different devices fail, and silent broadcasting can make wrong
+        code run without error.</p>
+
+      <h3 id="autograd">Automatic differentiation</h3>
+      <p>Training means minimizing a loss with gradient descent, which needs the derivative of the loss with respect to
+        every parameter. <strong>Reverse-mode automatic differentiation</strong> (backpropagation) records the
+        operations of the forward pass as a graph, then applies the chain rule backwards from the loss, computing all
+        parameter gradients in roughly the cost of one more forward pass.</p>
+      <p><strong>Worked example.</strong> One-parameter model \(\hat y = w x\), squared-error loss
+        \(L = (\hat y - y)^2\). By the chain rule,</p>
+      \[ \frac{\partial L}{\partial w} = \frac{\partial L}{\partial \hat y}\cdot\frac{\partial \hat y}{\partial w} = 2(\hat y - y)\cdot x. \]
+      <p>With \(x = 2\), \(y = 10\), \(w = 3\): \(\hat y = 6\), \(L = 16\), and
+        \(\partial L/\partial w = 2(6 - 10)(2) = -16\). The gradient is negative, so increasing \(w\) lowers the loss.
+        One gradient-descent step with learning rate \(\eta = 0.1\) gives \(w \leftarrow 3 - 0.1\times(-16) = 4.6\),
+        and the true optimum is \(w = 5\).</p>
+      <span class="code-label">Optional - not part of the service (requires <code>pip install torch</code>)</span>
+      <pre><code>import torch
+
+x, y = torch.tensor(2.0), torch.tensor(10.0)
+w = torch.tensor(3.0, requires_grad=True)   # record operations on w
+
+loss = (w * x - y) ** 2                       # forward pass builds the graph
+loss.backward()                               # reverse pass applies the chain rule
+print(loss.item(), w.grad.item())             # 16.0 -16.0  (matches the hand calculation)
+
+with torch.no_grad():                         # update outside the graph
+    w -= 0.1 * w.grad</code></pre>
+      <p>Every model you train later in the course - from a small language model to a fine-tuned embedding model - is optimized by exactly this loop, at scale.</p>
+
+      <h3 id="java-inference">Java: running models trained in Python</h3>
+      <p>Training happens almost entirely in Python. The common enterprise pattern is to <em>export</em> a trained model
+        to <strong>ONNX</strong> (a portable model format) and run it from Java with <strong>ONNX Runtime</strong>, or to
+        use <strong>DJL</strong> (Deep Java Library), which provides an <code>NDArray</code> API and engines for
+        PyTorch and ONNX models. Module 0 only introduces the idea; later Java labs serve ONNX-exported models this way.</p>
+      <span class="code-label">Illustrative only - NOT part of the service (needs the <code>com.microsoft.onnxruntime:onnxruntime</code> dependency and an exported model)</span>
+      <pre><code>import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
+import java.util.Map;
+
+try (OrtEnvironment env = OrtEnvironment.getEnvironment();
+     OrtSession session = env.createSession("encoder.onnx", new OrtSession.SessionOptions());
+     OnnxTensor ids = OnnxTensor.createTensor(env, new long[][] {{101, 7592, 2088, 102}});
+     OnnxTensor mask = OnnxTensor.createTensor(env, new long[][] {{1, 1, 1, 1}});
+     OrtSession.Result result = session.run(Map.of("input_ids", ids, "attention_mask", mask))) {
+    float[][][] hidden = (float[][][]) result.get(0).getValue();   // (batch, seq_len, hidden)
+    // mean-pool over seq_len, then L2-normalise -&gt; a sentence embedding
+}</code></pre>
+      <p>Input names, shapes and dtypes must match exactly what the model was exported with - the course's
+        cross-language parity tests (Java outputs must match Python's within a stated tolerance) exist to catch
+        mismatches here.</p>
+
+      <h2 id="measuring">Measuring performance honestly</h2>
+      <ul>
+        <li><strong>Warm up.</strong> The first runs include imports, caches, page faults and - on the JVM - interpretation before the JIT compiles the hot path. Discard them.</li>
+        <li><strong>Repeat and report a distribution.</strong> Report the median and a spread (or a confidence interval, chapter 2), not one number.</li>
+        <li><strong>Prevent dead-code elimination.</strong> If a benchmark result is never used, an optimizing compiler may delete the computation.</li>
+        <li><strong>Measure the realistic path.</strong> A 1000x faster dot product does not help an endpoint whose time goes into JSON parsing and network I/O.</li>
+      </ul>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># Illustrative: timeit repeats the statement and lets you take the best/median run
+import timeit
+import numpy as np
+
+a = np.random.default_rng(0).standard_normal(1_000_000)
+runs = timeit.repeat(lambda: np.dot(a, a), number=100, repeat=7)
+print(min(runs) / 100, "seconds per call")</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// Illustrative: JMH (org.openjdk.jmh) handles warm-up, forking and dead-code elimination
+@State(Scope.Benchmark)
+@Warmup(iterations = 5)
+@Measurement(iterations = 10)
+@Fork(2)
+public class DotBenchmark {
+    double[] a = new java.util.SplittableRandom(0).doubles(1_000_000).toArray();
+
+    @Benchmark
+    public double dot() {
+        return VectorMath.similarity(a, a, SimilarityMetric.DOT);   // returning the value defeats DCE
+    }
+}</code></pre></div>
+      </div>
+      <div class="callout warning">
+        <strong>Do not benchmark Java with <code>System.nanoTime()</code> around one call</strong>
+        <p>You would be measuring the interpreter, the JIT compiler kicking in halfway, and garbage-collection noise.
+          JMH runs separate forked JVMs, warms up, and consumes results through a <code>Blackhole</code> so the work
+          cannot be optimized away.</p>
+      </div>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Why can <code>(a + b) + c</code> differ from <code>a + (b + c)</code> for doubles?</summary>
+          <p>Every addition is rounded to the nearest representable number. Different orders produce different intermediate values and therefore different rounding errors. Floating-point addition is commutative but not associative.</p></details>
+        <details><summary>A cosine computation returns <code>1.0000000000000002</code>. Is the code wrong? What should it do?</summary>
+          <p>No - rounding in the numerator and the norms can push the ratio slightly past 1. The result should be clipped to \([-1,1]\), as both tracks do, so later operations such as <code>arccos</code> or bound checks stay valid.</p></details>
+        <details><summary>How much memory do 50 million 768-dimensional float32 embeddings need, before any index structure?</summary>
+          <p>\(5\times10^7 \times 768 \times 4 \approx 1.5\times10^{11}\) bytes, about 154 GB.</p></details>
+        <details><summary>Why is bfloat16 preferred over float16 for training large models?</summary>
+          <p>bfloat16 has the same 8-bit exponent as float32, so it covers the same range and does not overflow on large activations or underflow small gradients; float16 has more precision but a tiny range (max 65504).</p></details>
+        <details><summary>What do <code>Q @ D.T</code> and <code>argpartition</code> compute in brute-force retrieval?</summary>
+          <p>With normalized rows, <code>Q @ D.T</code> is the matrix of all query-document cosine similarities; <code>argpartition</code> selects the top-k column indices per row in linear time without fully sorting.</p></details>
+        <details><summary>Why does the Java <code>dot</code> loop often not auto-vectorize, while an element-wise loop does?</summary>
+          <p>Java requires strict left-to-right floating-point semantics; vectorizing a reduction means keeping several partial sums and adding them at the end, which changes the result, so the JIT will not do it automatically. The Vector API lets the programmer opt in.</p></details>
+        <details><summary>For \(\hat y = wx\), \(L = (\hat y-y)^2\), \(x=1\), \(y=4\), \(w=1\): what is \(\partial L/\partial w\)?</summary>
+          <p>\(2(\hat y - y)x = 2(1-4)(1) = -6\).</p></details>
+        <details><summary>Why do the shared bootstrap scenarios assert properties instead of exact interval bounds?</summary>
+          <p>Python (PCG64 via <code>default_rng</code>) and Java (<code>SplittableRandom</code>) use different random generators, so the same seed yields different resamples. Properties such as "contains the mean" hold for both.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Goldberg, D. (1991). <em>What Every Computer Scientist Should Know About Floating-Point Arithmetic</em>. ACM Computing Surveys 23(1).</li>
+        <li>Higham, N. J. (2002). <em>Accuracy and Stability of Numerical Algorithms</em>, 2nd ed. SIAM.</li>
+        <li>Harris et al. (2020). <em>Array programming with NumPy</em>. Nature 585.</li>
+        <li>Baydin, Pearlmutter, Radul, Siskind (2018). <em>Automatic Differentiation in Machine Learning: a Survey</em>. JMLR 18.</li>
+        <li>Paszke et al. (2019). <em>PyTorch: An Imperative Style, High-Performance Deep Learning Library</em>. NeurIPS.</li>
+        <li>NumPy documentation: <a href="https://numpy.org/doc/stable/">numpy.org/doc/stable</a></li>
+        <li>Vector API: JEP 338 and its successor JEPs (<a href="https://openjdk.org/jeps/338">openjdk.org/jeps/338</a>) · JMH: <a href="https://openjdk.org/projects/code-tools/jmh/">openjdk.org/projects/code-tools/jmh</a></li>
+        <li>ONNX Runtime: <a href="https://onnxruntime.ai/">onnxruntime.ai</a> · DJL: <a href="https://djl.ai/">djl.ai</a></li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="07-llm-basics.html"><small>Previous chapter</small>7. Your first LLM call</a>
+        <a class="next" href="09-architecture.html"><small>Next chapter</small>9. Enterprise architecture</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

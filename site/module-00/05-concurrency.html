@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5. Concurrency &amp; resilience · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Concurrency and resilience for LLM services: asyncio and the GIL, virtual threads, bounded concurrency with semaphores, Little's law, retries, exponential backoff with full jitter, idempotency and timeouts, in Python and Java.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}};</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html" aria-current="page">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 5</p>
+      <h1>5. Concurrency &amp; resilience</h1>
+      <p class="lead">An LLM call takes hundreds of milliseconds to minutes and fails in ways a database query rarely
+        does: rate limits, overloaded GPUs, dropped streams. Evaluation runs, RAG ingestion and agents all issue
+        <em>many</em> such calls. This chapter builds the theory for doing that fast (concurrency) and reliably
+        (resilience), then dissects <code>POST /chat/batch</code> in both languages.</p>
+      <div class="meta">
+        <span class="badge">≈ 2 hours</span>
+        <span class="badge python">asyncio · TaskGroup · Semaphore</span>
+        <span class="badge java">Virtual threads · ExecutorService · Semaphore</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Distinguish concurrency from parallelism, and I/O-bound from CPU-bound work, and predict speed-ups with Amdahl's law.</li>
+          <li>Explain the CPython GIL, the event loop, coroutines and structured concurrency with <code>asyncio.TaskGroup</code>.</li>
+          <li>Explain platform vs virtual threads in Java 21: continuations, carrier threads, pinning.</li>
+          <li>Size a concurrency limit with Little's law and enforce it with a semaphore.</li>
+          <li>Classify failures as transient or permanent; implement retries with exponential backoff and full jitter, and reason about idempotency and timeouts.</li>
+          <li>Read and test <code>BatchChatService</code>, <code>retry_async</code> / <code>Retrier</code> in both tracks.</li>
+        </ul>
+      </section>
+
+      <h2 id="concepts">Concurrency is not parallelism</h2>
+      <p><strong>Concurrency</strong> is about <em>structure</em>: several tasks are in progress during the same
+        period and their steps interleave. <strong>Parallelism</strong> is about <em>execution</em>: several
+        computations literally run at the same instant on different cores. A single-core machine can be highly
+        concurrent and not parallel at all (Rob Pike: "concurrency is dealing with lots of things at once; parallelism
+        is doing lots of things at once").</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>I/O-bound work</th><th>CPU-bound work</th></tr></thead>
+          <tbody>
+            <tr><td>Where time goes</td><td>Waiting: network, disk, the LLM provider's GPUs</td><td>Computing: matrix maths, parsing, bootstrap resampling</td></tr>
+            <tr><td>What helps</td><td>Concurrency: start many waits, overlap them</td><td>Parallelism: more cores (or vectorization, <a href="08-numerics-tensors.html">chapter 8</a>)</td></tr>
+            <tr><td>Bootcamp example</td><td><code>/chat/batch</code> - 100 prompts, each mostly waiting</td><td><code>/statistics/bootstrap-ci</code> - pure arithmetic</td></tr>
+            <tr><td>Python tool</td><td><code>asyncio</code></td><td>process pool, NumPy (releases the GIL), free-threaded build</td></tr>
+            <tr><td>Java tool</td><td>virtual threads</td><td>platform-thread pool sized to cores, parallel streams</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout theory">
+        <strong>Why LLM clients are the textbook I/O-bound case</strong>
+        <p>A call to a hosted model spends almost all of its wall-clock time waiting for remote GPUs to prefill and
+          decode tokens. The client's CPU does microseconds of JSON work per request. Sequentially, 100 calls of 2 s
+          each take 200 s; with 10 in flight they take about 20 s, using the same single core. The limit is no longer
+          your CPU - it is the provider's rate limit, which is why <em>bounded</em> concurrency is the real design problem.</p>
+      </div>
+
+      <h3 id="amdahl">Amdahl's law: the ceiling on speed-up</h3>
+      <p>If a fraction \(p\) of a job can be spread across \(N\) workers and the rest \(1-p\) is inherently serial,
+        the best possible speed-up is</p>
+      \[ S(N) = \frac{1}{(1-p) + \dfrac{p}{N}}, \qquad \lim_{N\to\infty} S(N) = \frac{1}{1-p}. \]
+      <p>With \(p = 0.95\), even infinite workers give at most \(20\times\). For a batch-evaluation job the serial part
+        is loading data, aggregating results and writing the report; for an agent it is the chain of dependent steps
+        (step 3 needs step 2's tool output). This is why agent latency is dominated by the <em>depth</em> of the
+        reasoning chain, not by how many tools you could call in parallel.</p>
+
+      <h3 id="processes-threads">Processes, threads and tasks</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Unit</th><th>Memory</th><th>Scheduled by</th><th>Creation cost</th><th>Typical count</th></tr></thead>
+          <tbody>
+            <tr><td>Process</td><td>Own address space</td><td>OS kernel (preemptive)</td><td>milliseconds, MBs</td><td>tens</td></tr>
+            <tr><td>OS / platform thread</td><td>Shared heap, own stack (~1 MB reserved)</td><td>OS kernel (preemptive)</td><td>tens of microseconds</td><td>hundreds to a few thousand</td></tr>
+            <tr><td>asyncio task (coroutine)</td><td>Shared, a heap object of a few KB</td><td>Event loop (cooperative)</td><td>~microsecond</td><td>tens of thousands+</td></tr>
+            <tr><td>Java virtual thread</td><td>Shared, stack chunks on the heap</td><td>JVM, mounted on carrier threads</td><td>~microsecond</td><td>millions</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="python-model">The Python model: the GIL and the event loop</h2>
+      <h3 id="gil">The Global Interpreter Lock</h3>
+      <p>In standard CPython only one thread executes Python bytecode at a time; the GIL protects the interpreter's
+        internal state (notably reference counts). Threads still help for I/O, because blocking system calls
+        <em>release</em> the GIL, and C extensions such as NumPy release it during heavy numeric loops. But pure-Python
+        CPU work does not get faster with threads.</p>
+      <div class="callout tip">
+        <strong>Free-threaded CPython</strong>
+        <p>PEP 703 introduced an optional build without the GIL ("free-threaded", <code>python3.13t</code>), officially
+          supported from Python 3.14 (PEP 779). It allows true parallel threads, at the cost of some single-thread
+          overhead and requiring thread-safe C extensions. The bootcamp targets the default build, but its design -
+          no shared mutable state in the domain except the fake LLM's call counter - is free-threading friendly.</p>
+      </div>
+      <h3 id="event-loop">The event loop and cooperative multitasking</h3>
+      <p><code>asyncio</code> runs many <em>coroutines</em> on one thread. A coroutine runs until it reaches an
+        <code>await</code> on something not yet ready (a socket read, a timer); it then <em>yields</em> to the loop,
+        which resumes another coroutine whose I/O is ready. Scheduling is cooperative: nothing preempts a coroutine that
+        never awaits.</p>
+      <div class="diagram">event loop (1 thread)
+time ─────────────────────────────────────────────────────────────►
+task A  ██ await http ··········· ██ await http ···· ██ done
+task B     ██ await http ····· ██ done
+task C        ██ await http ················· ██ done
+           ██ = running Python code     ··· = waiting on the network (loop runs others)</div>
+      <div class="callout danger">
+        <strong>Never block the event loop</strong>
+        <p>One CPU-heavy or blocking call (a synchronous HTTP client, <code>time.sleep</code>, a 2-second NumPy job)
+          freezes <em>every</em> request served by that loop. That is why the bootcamp's bootstrap endpoint - CPU-bound by
+          design - runs its work in a worker thread:</p>
+        <pre><code><span class="c"># python/src/bootcamp/api/routes/statistics.py</span>
+@router.post("/bootstrap-ci", operation_id="bootstrapConfidenceInterval")
+async def bootstrap_ci(body: BootstrapRequest) -&gt; BootstrapResponse:
+    <span class="c"># CPU-bound work runs in a worker thread so it never blocks the event loop.</span>
+    ci = await run_in_threadpool(
+        bootstrap_confidence_interval, body.values, body.confidence, body.resamples, body.seed
+    )
+    return BootstrapResponse.from_domain(ci)</code></pre>
+        <p>NumPy releases the GIL inside its vectorized kernels, so this genuinely overlaps with other requests.</p>
+      </div>
+      <h3 id="structured-concurrency">Structured concurrency with <code>TaskGroup</code></h3>
+      <p><em>Structured concurrency</em> means a concurrent operation has a lexical scope: every task started inside a
+        block finishes (or is cancelled) before the block exits. No task leaks, and errors propagate to the caller.
+        Python 3.11's <code>asyncio.TaskGroup</code> implements it: if one child raises, the others are cancelled and
+        an <code>ExceptionGroup</code> is raised from the <code>async with</code>. Compare fire-and-forget
+        <code>asyncio.create_task</code>, whose exceptions can vanish if nobody awaits the task.</p>
+
+      <h2 id="java-model">The Java model: platform and virtual threads</h2>
+      <p>Before Java 21 every <code>java.lang.Thread</code> was a thin wrapper over an OS thread - a
+        <em>platform thread</em>. They are expensive (megabyte stacks, kernel scheduling), so servers used fixed pools,
+        and a pool of 200 threads blocked on slow LLM calls simply stopped accepting work. The workaround was reactive
+        programming (callbacks, <code>Mono</code>/<code>Flux</code>), which is efficient but hard to read, debug and profile.</p>
+      <p><strong>Virtual threads</strong> (JEP 444, final in Java 21) are threads implemented by the JVM. Each is a
+        <em>continuation</em>: when it blocks on I/O, the JVM unmounts it, saving its stack frames to the heap, and the
+        underlying <em>carrier</em> thread (from a small ForkJoinPool, roughly one per core) runs another virtual
+        thread. When the I/O completes, it is remounted - possibly on a different carrier.</p>
+      <div class="diagram">carrier threads (≈ #cores)        virtual threads (one per task, can be millions)
+ ┌──────────┐   mount   ┌─────┐  blocks on socket → unmount, stack saved to heap
+ │ carrier 1│ ◄──────── │ VT 1│ ─────────────────────────────────────┐
+ └──────────┘           └─────┘                                      │ I/O ready
+ ┌──────────┐   mount   ┌─────┐                                      ▼
+ │ carrier 2│ ◄──────── │ VT 2│              later: VT 1 remounted on any free carrier
+ └──────────┘           └─────┘</div>
+      <p>The key property: you write plain blocking code (<code>Thread.sleep</code>, a blocking HTTP call,
+        <code>future.get()</code>) and get the scalability of asynchronous code. Unlike <code>asyncio</code>,
+        scheduling is still <em>preemptive at blocking points</em> and CPU-bound work cannot freeze other virtual threads
+        indefinitely, because other carriers keep running.</p>
+      <div class="callout warning">
+        <strong>Pinning</strong>
+        <p>A virtual thread is <em>pinned</em> to its carrier when it blocks while it cannot be unmounted, historically
+          inside a <code>synchronized</code> block or a native frame. Pinned blocking wastes a carrier. JDK 24 (JEP 491)
+          removed the <code>synchronized</code> case; on Java 21 prefer <code>ReentrantLock</code> around blocking I/O, and
+          diagnose with <code>-Djdk.tracePinnedThreads=full</code> or the JFR event <code>jdk.VirtualThreadPinned</code>.</p>
+      </div>
+      <p>Spring Boot runs every Tomcat request on a virtual thread with one property, which the bootcamp sets:</p>
+      <pre><code><span class="c"># java/src/main/resources/application.yml</span>
+spring:
+  threads:
+    virtual:
+      enabled: true          # Tomcat serves each request on a virtual thread</code></pre>
+      <p>Virtual threads should <em>never be pooled</em> - they are cheap, so create one per task with
+        <code>Executors.newVirtualThreadPerTaskExecutor()</code>. To limit concurrency, limit the <em>resource</em>
+        (with a semaphore), not the number of threads. Java's own structured-concurrency API,
+        <code>StructuredTaskScope</code>, is still a preview feature; it will be used later in the course for the
+        deep-research agent (Lab 15).</p>
+
+      <h2 id="bounded-concurrency">Bounded concurrency: semaphores and Little's law</h2>
+      <p>Unbounded concurrency against an LLM provider is a self-inflicted denial of service: you hit the rate limit,
+        get HTTP 429 for most requests, retry them, and make it worse. A <strong>counting semaphore</strong> with
+        \(k\) permits guarantees that at most \(k\) requests are in flight. Each task acquires a permit before the call
+        and releases it afterwards - always, even on failure.</p>
+      <h3 id="littles-law">Choosing \(k\): Little's law</h3>
+      <p>For any stable system, the average number of items in flight \(L\) equals the arrival (throughput) rate
+        \(\lambda\) times the average time each item spends inside, \(W\):</p>
+      \[ L = \lambda W \quad\Longrightarrow\quad k \approx \lambda_{\text{target}} \cdot \bar{W}. \]
+      <p>Suppose the provider allows 600 requests per minute (\(\lambda = 10\) req/s) and a call averages
+        \(\bar{W} = 1.5\) s. Then about \(k = 15\) concurrent requests saturate the quota; more only produces 429s and
+        queueing. Token-per-minute limits work the same way with \(\lambda\) measured in tokens. In the bootcamp the
+        default is <code>BOOTCAMP_BATCH_MAX_CONCURRENCY=4</code>, overridable per request with
+        <code>max_concurrency</code> (1-64).</p>
+
+      <h2 id="batch-service">Walkthrough: <code>BatchChatService</code></h2>
+      <p>The use case: given N messages, return N results <em>in input order</em>, with at most \(k\) calls in flight,
+        each call retried on transient failure, and one failing message never failing the whole batch.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/services.py</span>
+class BatchChatService:
+    def __init__(self, llm: LlmClient, policy: RetryPolicy, default_max_concurrency: int,
+                 *, sleep: Sleep = asyncio.sleep) -&gt; None:
+        ...
+
+    async def run(
+        self, messages: Sequence[str], max_concurrency: int | None = None
+    ) -&gt; list[BatchItemResult]:
+        semaphore = asyncio.Semaphore(max_concurrency or self._default_max_concurrency)
+
+        async def process(index: int, message: str) -&gt; BatchItemResult:
+            async with semaphore:                       <span class="c"># acquire; released even on exceptions</span>
+                try:
+                    reply, attempts = await retry_async(
+                        lambda: self._llm.complete(ChatPrompt(message)),
+                        self._policy,
+                        sleep=self._sleep,
+                    )
+                except RetryExhaustedError as exc:
+                    return BatchItemResult(index, BatchStatus.FAILED, None, exc.attempts, str(exc))
+                except LlmError as exc:
+                    return BatchItemResult(index, BatchStatus.FAILED, None, 1, str(exc))
+                return BatchItemResult(index, BatchStatus.OK, reply, attempts, None)
+
+        async with asyncio.TaskGroup() as group:         <span class="c"># structured: all tasks finish here</span>
+            tasks = [group.create_task(process(i, m)) for i, m in enumerate(messages)]
+        return [task.result() for task in tasks]         <span class="c"># input order, not completion order</span></code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/BatchChatService.java</span>
+public List&lt;BatchItemResult&gt; run(List&lt;String&gt; messages, Integer maxConcurrency) {
+    Semaphore permits = new Semaphore(maxConcurrency != null ? maxConcurrency : defaultMaxConcurrency);
+    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        List&lt;Future&lt;BatchItemResult&gt;&gt; futures = new ArrayList&lt;&gt;(messages.size());
+        for (int i = 0; i &lt; messages.size(); i++) {
+            int index = i;                                <span class="c">// effectively final copies for the lambda</span>
+            String message = messages.get(i);
+            futures.add(executor.submit(withPermit(permits, () -&gt; process(index, message))));
+        }
+        return futures.stream().map(BatchChatService::await).toList();   <span class="c">// input order</span>
+    }   <span class="c">// close() waits for all tasks: structured by try-with-resources</span>
+}
+
+private BatchItemResult process(int index, String message) {
+    try {
+        Retrier.Attempted&lt;String&gt; result = retrier.execute(() -&gt; llm.complete(ChatPrompt.of(message)));
+        return BatchItemResult.ok(index, result.value(), result.attempts());
+    } catch (RetryExhaustedException e) {
+        return BatchItemResult.failed(index, e.attempts(), e.getMessage());
+    } catch (LlmException e) {
+        return BatchItemResult.failed(index, 1, e.getMessage());
+    }
+}
+
+private static &lt;T&gt; Callable&lt;T&gt; withPermit(Semaphore permits, Callable&lt;T&gt; task) {
+    return () -&gt; {
+        permits.acquire();
+        try {
+            return task.call();
+        } finally {
+            permits.release();                            <span class="c">// always released</span>
+        }
+    };
+}</code></pre></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Design decision</th><th>Python</th><th>Java</th></tr></thead>
+          <tbody>
+            <tr><td>Unit of concurrency</td><td>One coroutine per message</td><td>One virtual thread per message</td></tr>
+            <tr><td>Bound in-flight calls</td><td><code>asyncio.Semaphore</code> + <code>async with</code></td><td><code>java.util.concurrent.Semaphore</code> + <code>try/finally</code></td></tr>
+            <tr><td>Wait for all, no leaks</td><td><code>async with TaskGroup()</code></td><td><code>try (ExecutorService ...)</code> - <code>close()</code> awaits termination (Java 19+)</td></tr>
+            <tr><td>Keep input order</td><td>Read <code>tasks</code> list in creation order</td><td>Read <code>futures</code> list in creation order</td></tr>
+            <tr><td>Isolate failures</td><td>Each task catches domain errors and returns a <code>FAILED</code> result</td><td>Same, so <code>Future.get()</code> only throws for real bugs</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout theory">
+        <strong>Why catch inside the task?</strong>
+        <p>In a <code>TaskGroup</code> an exception in one child cancels all siblings - correct for "all-or-nothing"
+          work, wrong for a batch where 99 good answers should survive 1 bad one. Converting expected failures into
+          <em>values</em> (<code>BatchItemResult.failed</code>) keeps the structured-concurrency guarantees for genuine
+          bugs while giving partial results for provider errors.</p>
+      </div>
+
+      <h2 id="resilience">Resilience: retries, backoff and jitter</h2>
+      <h3 id="failure-taxonomy">A taxonomy of failures</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Class</th><th>Examples</th><th>Retry?</th><th>Domain type</th><th>HTTP to our client</th></tr></thead>
+          <tbody>
+            <tr><td>Transient</td><td>timeout, connection reset, 408, 409, 429, 500, 502, 503, 504</td><td>Yes, with backoff</td><td><code>TransientLlmError</code> / <code>TransientLlmException</code></td><td>503</td></tr>
+            <tr><td>Permanent</td><td>400 bad request, 401 invalid key, 404 unknown model</td><td>No - it will fail again</td><td><code>LlmError</code> / <code>LlmException</code></td><td>502</td></tr>
+            <tr><td>Exhausted</td><td>transient failure on every allowed attempt</td><td>Already retried</td><td><code>RetryExhaustedError</code> / <code>RetryExhaustedException</code></td><td>503 (batch: <code>failed</code> item)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The classification happens once, in the adapters (<code>_TRANSIENT_STATUS</code> in
+        <code>openai_compatible.py</code>, <code>TRANSIENT_STATUS</code> in <code>SpringAiLlmClient.java</code>, both
+        <code>{408, 409, 429, 500, 502, 503, 504}</code>), so the retry logic never inspects HTTP codes.</p>
+
+      <h3 id="backoff">Exponential backoff with full jitter</h3>
+      <p>Retrying immediately hammers a provider that is already overloaded. <em>Exponential backoff</em> waits longer
+        after each failure. With base delay \(b\), cap \(c\) and attempt number \(n \ge 1\), the deterministic delay is
+        \(\min(c,\; b\,2^{\,n-1})\). The bootcamp uses <strong>full jitter</strong> - the whole delay is random:</p>
+      \[ d_n \sim \mathcal{U}\!\left(0,\; \min\!\left(c,\; b \cdot 2^{\,n-1}\right)\right), \qquad
+         \mathbb{E}[d_n] = \tfrac{1}{2}\min\!\left(c,\; b \cdot 2^{\,n-1}\right). \]
+      <p>With the defaults \(b = 0.05\) s and \(c = 2\) s, the caps are 0.05, 0.1, 0.2, 0.4, ... seconds until they
+        saturate at 2 s.</p>
+      <div class="callout theory">
+        <strong>Why jitter prevents the thundering herd</strong>
+        <p>When an outage ends, every client that failed at the same moment retries at the same moment if delays are
+          deterministic - producing synchronized load spikes that can knock the service over again. Randomizing the
+          delay spreads the \(M\) retrying clients roughly uniformly over the window \([0, \text{cap}]\), so the expected
+          arrival rate becomes \(M / \text{cap}\) instead of a spike of \(M\) at one instant. AWS's analysis of backoff
+          variants found full jitter gives close to the lowest total work and completion time of the strategies compared.</p>
+      </div>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/retry.py</span>
+@dataclass(frozen=True, slots=True)
+class RetryPolicy:
+    max_attempts: int = 3
+    base_delay_seconds: float = 0.05
+    max_delay_seconds: float = 2.0
+
+    def backoff(self, attempt: int, rng: random.Random) -&gt; float:
+        cap = min(self.max_delay_seconds, self.base_delay_seconds * 2 ** (attempt - 1))
+        return rng.uniform(0.0, cap)
+
+
+async def retry_async[T](
+    operation: Callable[[], Awaitable[T]],
+    policy: RetryPolicy,
+    *,
+    sleep: Sleep = asyncio.sleep,
+    rng: random.Random | None = None,
+) -&gt; tuple[T, int]:
+    rng = rng or random.Random()
+    attempt = 1
+    while True:
+        try:
+            return await operation(), attempt
+        except TransientLlmError as exc:                 <span class="c"># only transient errors are retried</span>
+            if attempt &gt;= policy.max_attempts:
+                raise RetryExhaustedError(attempt, exc) from exc
+            await sleep(policy.backoff(attempt, rng))
+            attempt += 1</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/RetryPolicy.java</span>
+public Duration backoff(int attempt, RandomGenerator random) {
+    double exponential = baseDelay.toNanos() * Math.pow(2, attempt - 1);
+    long cap = (long) Math.min(maxDelay.toNanos(), exponential);
+    return cap &lt;= 0 ? Duration.ZERO : Duration.ofNanos(random.nextLong(cap + 1));
+}
+
+<span class="c">// java/.../domain/service/Retrier.java</span>
+public &lt;T&gt; Attempted&lt;T&gt; execute(Supplier&lt;T&gt; operation) {
+    int attempt = 1;
+    while (true) {
+        try {
+            return new Attempted&lt;&gt;(operation.get(), attempt);
+        } catch (TransientLlmException e) {
+            if (attempt &gt;= policy.maxAttempts()) {
+                throw new RetryExhaustedException(attempt, e);
+            }
+            pause(policy.backoff(attempt, random.get()));   <span class="c">// Thread.sleep: cheap on a virtual thread</span>
+            attempt++;
+        }
+    }
+}</code></pre></div>
+      </div>
+      <p>Notice that the Java backoff computes in <em>nanoseconds</em> and the Python one in seconds as floats; both
+        draw uniformly from \([0, \text{cap}]\). Sleeping is cheap in both: <code>asyncio.sleep</code> yields to the
+        event loop and <code>Thread.sleep</code> unmounts the virtual thread.</p>
+
+      <h3 id="retry-budget">How many attempts? Thinking in probabilities</h3>
+      <p>If each attempt fails independently with probability \(q\), the probability that all \(m\) attempts fail is
+        \(q^m\). With \(q = 0.1\) and \(m = 3\), a batch item fails with probability \(10^{-3}\). But independence is
+        exactly what an outage breaks: failures are correlated in time. Retries fix blips, not outages, and each retry
+        multiplies load on a struggling dependency (with \(m\) attempts per layer and \(L\) layers that all retry,
+        worst-case amplification is \(m^L\)). Hence: retry at <em>one</em> layer only, keep \(m\) small, and cap the
+        total time.</p>
+      <div class="callout warning">
+        <strong>One retry layer only</strong>
+        <p>The OpenAI Java SDK retries by default. The bootcamp disables it with
+          <code>spring.ai.openai.max-retries: 0</code> so that retries happen in exactly one, visible, tested place - the
+          domain <code>Retrier</code> - instead of compounding invisibly (3 SDK retries × 3 domain attempts = 9 calls).</p>
+      </div>
+
+      <h3 id="idempotency">Idempotency: when is a retry safe?</h3>
+      <p>An operation is <em>idempotent</em> if performing it twice has the same effect as once. A chat completion has
+        no side effects on the provider beyond cost, so retrying it is safe (you may pay twice). An agent tool call that
+        <em>sends an email or charges a card</em> is not: if the response was lost after the side effect happened, a
+        naive retry repeats it. The standard remedy is an <em>idempotency key</em>: the client sends a unique key with
+        the request, and the server stores the outcome per key and returns it on duplicates. You will need this in the
+        agent labs (Modules 11-12).</p>
+
+      <h3 id="timeouts">Timeouts and circuit breakers</h3>
+      <p>A retry policy without timeouts is incomplete: a request that hangs forever never fails, so it is never
+        retried, and it holds a semaphore permit indefinitely. Both adapters set a client timeout
+        (<code>BOOTCAMP_LLM_TIMEOUT_SECONDS</code>, default 60) and map timeouts to transient errors. A
+        <em>circuit breaker</em> goes one step further: after many consecutive failures it "opens" and fails fast for a
+        cool-down period, then lets a trial request through ("half-open"). It protects both the dependency and your own
+        threads. Circuit breakers (Resilience4j in Java) are added in Lab 21.</p>
+      <div class="diagram">  CLOSED ──(failure rate &gt; threshold)──► OPEN ──(cool-down elapsed)──► HALF-OPEN
+    ▲                                    (fail fast)                          │
+    └──────────────(trial call succeeds)──────────────────────────────────────┘
+                          (trial call fails) ──► back to OPEN</div>
+
+      <h2 id="testing">Testing concurrent and flaky behaviour deterministically</h2>
+      <p>Concurrency bugs and retry logic are notoriously hard to test with real networks. The bootcamp makes them
+        deterministic with three seams.</p>
+      <h3 id="fake-llm">1. A fake LLM that fails on purpose</h3>
+      <p>The fake provider (identical in both tracks) simulates failures from the message text: <code>"fail: ..."</code>
+        always raises a transient error; <code>"flaky: ..."</code> fails on every <em>odd-numbered</em> call for that
+        message, so attempt 1 fails and attempt 2 succeeds - and a repeated scenario against a long-running container
+        behaves the same way (calls 3 fail, 4 succeed, ...).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/infrastructure/llm/fake.py</span>
+def _simulate_failures(self, message: str) -&gt; None:
+    if message.startswith("fail:"):
+        raise TransientLlmError("simulated persistent outage")
+    if message.startswith("flaky:"):
+        self._calls[message] += 1
+        if self._calls[message] % 2 == 1:
+            raise TransientLlmError("simulated transient failure")</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../infrastructure/llm/FakeLlmClient.java</span>
+private final ConcurrentHashMap&lt;String, AtomicInteger&gt; calls = new ConcurrentHashMap&lt;&gt;();
+
+private void simulateFailures(String message) {
+    if (message.startsWith("fail:")) {
+        throw new TransientLlmException("simulated persistent outage");
+    }
+    if (message.startsWith("flaky:")) {
+        int call = calls.computeIfAbsent(message, k -&gt; new AtomicInteger()).incrementAndGet();
+        if (call % 2 == 1) {
+            throw new TransientLlmException("simulated transient failure");
+        }
+    }
+}</code></pre></div>
+      </div>
+      <p>The Python counter is a plain <code>Counter</code> because all coroutines run on one thread and the increment
+        contains no <code>await</code>. The Java fake is called from many virtual threads at once, so it needs
+        <code>ConcurrentHashMap.computeIfAbsent</code> and <code>AtomicInteger</code>: a plain <code>HashMap</code>
+        with <code>int</code> could lose increments (a classic read-modify-write race).</p>
+      <h3 id="max-in-flight">2. Measuring maximum in-flight calls</h3>
+      <p>To prove the semaphore works, the tests wrap the fake in a client that counts overlapping calls and holds each
+        call open briefly so overlaps actually occur. With 20 messages and a limit of 3, the observed maximum must be
+        exactly 3: not more (the bound holds), not less (concurrency really happens).</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/tests/unit/test_services.py</span>
+class ConcurrencyTrackingLlm(FakeLlmClient):
+    async def complete(self, prompt: ChatPrompt) -&gt; str:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().complete(prompt)
+        finally:
+            self.in_flight -= 1
+
+
+def test_batch_never_exceeds_the_concurrency_limit() -&gt; None:
+    llm = ConcurrencyTrackingLlm()
+    service = BatchChatService(llm, RetryPolicy(), 10, sleep=no_sleep)
+    asyncio.run(service.run([f"m{i}" for i in range(20)], max_concurrency=3))
+    assert llm.max_in_flight == 3</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/src/test/.../domain/service/BatchChatServiceTest.java</span>
+@Override
+public String complete(ChatPrompt prompt) {
+    maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);   <span class="c">// atomic max</span>
+    try {
+        Thread.sleep(10);
+        return delegate.complete(prompt);
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+    } finally {
+        inFlight.decrementAndGet();
+    }
+}
+
+@Test
+void neverExceedsTheConcurrencyLimit() {
+    ConcurrencyTrackingLlm llm = new ConcurrencyTrackingLlm();
+    List&lt;String&gt; messages = IntStream.range(0, 20).mapToObj(i -&gt; "m" + i).toList();
+    new BatchChatService(llm, NO_WAIT, 10).run(messages, 3);
+    assertThat(llm.maxInFlight).hasValue(3);
+}</code></pre></div>
+      </div>
+      <h3 id="injected-sleep">3. Injected sleep and randomness</h3>
+      <p>Unit tests replace the sleep function with a recorder (<code>RecordingSleep</code> /
+        <code>sleeps::add</code>) and seed the random generator, so retry tests run in microseconds and can assert the
+        <em>number</em> of sleeps (2 for 3 attempts) and that every backoff lies within its cap. The shared Gherkin
+        scenario then checks the observable contract end to end:</p>
+      <pre><code>Scenario: A persistent failure is reported without failing the whole batch
+  When I send a batch of chat messages with concurrency 2:
+    | message    |
+    | fail: boom |
+    | still fine |
+  Then the batch results are:
+    | index | status | reply            | attempts |
+    | 0     | failed |                  | 3        |
+    | 1     | ok     | Echo: still fine | 1        |</code></pre>
+      <pre><code>curl -s localhost:8000/chat/batch -H 'content-type: application/json' \
+  -d '{"messages": ["alpha", "flaky: hi", "fail: boom"], "max_concurrency": 2}'</code></pre>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Why does <code>asyncio</code> speed up <code>/chat/batch</code> but not a pure-Python CPU loop?</summary>
+          <p>The batch is I/O-bound: coroutines spend their time awaiting the network, and the single event-loop thread
+            interleaves those waits. A CPU loop never awaits, so it holds the only thread (and the GIL) and nothing
+            else can run; it needs parallelism (processes, GIL-releasing native code, or a free-threaded build).</p></details>
+        <details><summary>A provider allows 1,200 requests/minute and calls average 3 s. What concurrency limit saturates it?</summary>
+          <p>By Little's law \(k = \lambda W = (1200/60)\,\text{req/s} \times 3\,\text{s} = 60\) concurrent requests. More
+            than that only adds queueing and 429 responses (and the API caps <code>max_concurrency</code> at 64).</p></details>
+        <details><summary>Why should virtual threads not be pooled, and how do you limit concurrency instead?</summary>
+          <p>They are cheap to create and are not a scarce resource; pooling only adds contention and thread-local leaks.
+            The scarce resource is the downstream capacity, so limit that directly with a <code>Semaphore</code> (one
+            virtual thread per task, permits bound the in-flight calls).</p></details>
+        <details><summary>With \(b = 0.05\) s and \(c = 2\) s, what is the expected backoff before the 4th attempt?</summary>
+          <p>The 4th attempt follows failure number \(n = 3\): cap \(= \min(2, 0.05 \cdot 2^{2}) = 0.2\) s, and with full
+            jitter \(\mathbb{E}[d] = 0.1\) s.</p></details>
+        <details><summary>Why does the Java fake LLM use <code>AtomicInteger</code> but the Python fake a plain <code>Counter</code>?</summary>
+          <p>Java calls it from many virtual threads simultaneously, so the increment must be atomic. In Python all
+            coroutines share one thread and the increment has no <code>await</code> inside it, so it cannot be interleaved.</p></details>
+        <details><summary>Why is <code>spring.ai.openai.max-retries</code> set to 0?</summary>
+          <p>To keep a single retry layer. Otherwise SDK retries multiply with domain retries (up to 9 calls per item),
+            amplifying load during outages and making the reported <code>attempts</code> wrong.</p></details>
+        <details><summary>Is it safe to retry a tool call that sends an email? What would make it safe?</summary>
+          <p>No - it is not idempotent; a lost response would cause a duplicate email. Make it safe with an idempotency
+            key: the server records the outcome per key and returns the stored result for duplicates.</p></details>
+        <details><summary>What does the concurrency test assert, and why must the fake hold each call open for ~10 ms?</summary>
+          <p>That the observed maximum number of overlapping calls equals the limit exactly (3). Without the delay, calls
+            might finish before others start, so the test could pass even if the semaphore were missing (max would be 1
+            or random), or fail to demonstrate real overlap.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Gene M. Amdahl, "Validity of the single processor approach to achieving large scale computing capabilities", AFIPS, 1967.</li>
+        <li>John D. C. Little, "A Proof for the Queuing Formula: L = λW", <em>Operations Research</em> 9(3), 1961.</li>
+        <li>Marc Brooker, "Exponential Backoff and Jitter", AWS Architecture Blog, 2015; and the Amazon Builders' Library article "Timeouts, retries, and backoff with jitter".</li>
+        <li><a href="https://openjdk.org/jeps/444">JEP 444: Virtual Threads</a>; <a href="https://openjdk.org/jeps/491">JEP 491: Synchronize Virtual Threads without Pinning</a>.</li>
+        <li><a href="https://peps.python.org/pep-0703/">PEP 703: Making the Global Interpreter Lock Optional in CPython</a>.</li>
+        <li><a href="https://docs.python.org/3/library/asyncio.html">Python documentation: asyncio</a> (Task Groups, Synchronization Primitives).</li>
+        <li>Brian Goetz et al., <em>Java Concurrency in Practice</em>, Addison-Wesley, 2006.</li>
+        <li>Michael T. Nygard, <em>Release It!</em>, 2nd ed., Pragmatic Bookshelf, 2018 - circuit breakers, bulkheads, timeouts.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="04-java-essentials.html"><small>Previous chapter</small>4. Modern Java essentials</a>
+        <a class="next" href="06-http-apis.html"><small>Next chapter</small>6. HTTP APIs &amp; contracts</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

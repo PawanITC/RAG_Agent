@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Module 0 - Language &amp; Tooling Bootcamp · RAG &amp; AI Agents</title>
+  <meta name="description" content="Module 0 of the RAG and AI Agents course: the mathematical, programming and engineering foundations, taught in Python and Java.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html" aria-current="page">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / Module 0</p>
+      <h1>Module 0 - Language &amp; Tooling Bootcamp</h1>
+      <p class="lead">Before we build retrieval systems and agents, every student needs the same foundation: the
+        mathematics behind embeddings and experiments, fluent modern Python <em>and</em> Java, and the engineering
+        habits of shipping tested, containerized services from day one.</p>
+      <div class="meta">
+        <span class="badge">Week 0</span>
+        <span class="badge">≈ 12-15 hours</span>
+        <span class="badge python">Python 3.12+ · FastAPI</span>
+        <span class="badge java">Java 21 · Spring Boot 4 · Spring AI 2</span>
+      </div>
+
+      <section class="objectives">
+        <h2>By the end of this module you will be able to</h2>
+        <ul>
+          <li>Explain and compute cosine similarity, dot products, norms and bootstrap confidence intervals - and say why they matter for RAG.</li>
+          <li>Write idiomatic, typed modern Python (dataclasses, Protocols, Pydantic, <code>asyncio</code>) and modern Java (records, sealed types, pattern matching, virtual threads).</li>
+          <li>Design an HTTP API contract-first with OpenAPI, return RFC 9457 problem details, and stream responses with Server-Sent Events.</li>
+          <li>Call an LLM through a vendor-neutral <em>port</em>, with a deterministic fake for tests, in both FastAPI and Spring AI.</li>
+          <li>Structure a service with ports-and-adapters (hexagonal) architecture and a composition root.</li>
+          <li>Specify behaviour in Gherkin and run the <em>same</em> feature files with pytest-bdd and Cucumber against both languages.</li>
+          <li>Containerize both services, run them with Docker Compose, and gate every change with a CI/CD pipeline.</li>
+        </ul>
+      </section>
+
+      <h2 id="what-you-build">What you build: one contract, two implementations</h2>
+      <p>The whole module revolves around a small but production-shaped service. It has six endpoints, defined once in
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/modules/00-bootcamp/shared/openapi.yaml"><code>shared/openapi.yaml</code></a>,
+        and implemented twice: in Python with FastAPI and in Java with Spring Boot + Spring AI. The same Gherkin
+        scenarios verify both, and each language's test suite also runs against the <em>other</em> language's container.</p>
+
+      <div class="diagram" role="img" aria-label="Architecture diagram of the bootcamp service">                       shared/  (single source of truth)
+            openapi.yaml  ·  features/*.feature  ·  data/
+                 │                                    │
+       implements│                                    │verified by
+                 ▼                                    ▼
+  ┌──────────── python/ ────────────┐   ┌───────────── java/ ──────────────┐
+  │ FastAPI   api/ routes, schemas  │   │ Spring MVC  api/ controllers,DTOs│
+  │ domain/   services, ports, math │   │ domain/     services, ports, math│
+  │ infra/    Fake | OpenAI-compat. │   │ infra/      Fake | Spring AI     │
+  │ tests/    unit api contract bdd │   │ test/       unit api contract bdd│
+  │ Dockerfile  → :8000             │   │ Dockerfile  → :8080              │
+  └─────────────────────────────────┘   └──────────────────────────────────┘
+                 └──────────── compose.yaml ───────────┘
+                          CI: test → build → cross-test → publish</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Endpoint</th><th>Concept it teaches</th><th>Chapter</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET /health</code></td><td>Liveness/readiness probes, container health checks</td><td><a href="11-docker.html">11</a></td></tr>
+            <tr><td><code>POST /chat</code></td><td>LLM chat API, provider abstraction, error mapping</td><td><a href="07-llm-basics.html">7</a></td></tr>
+            <tr><td><code>POST /chat/stream</code></td><td>Streaming tokens with Server-Sent Events</td><td><a href="06-http-apis.html">6</a>, <a href="07-llm-basics.html">7</a></td></tr>
+            <tr><td><code>POST /chat/batch</code></td><td>Bounded concurrency, retries, exponential backoff with jitter</td><td><a href="05-concurrency.html">5</a></td></tr>
+            <tr><td><code>POST /vectors/similarity</code></td><td>Cosine, dot product, Euclidean distance - the core of semantic search</td><td><a href="02-math-foundations.html">2</a>, <a href="08-numerics-tensors.html">8</a></td></tr>
+            <tr><td><code>POST /statistics/bootstrap-ci</code></td><td>Bootstrap confidence intervals for evaluation metrics</td><td><a href="02-math-foundations.html">2</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="chapters">Chapters</h2>
+      <div class="cards">
+        <a class="card" href="01-orientation.html"><span class="num">1</span> <strong>Orientation &amp; architecture</strong><br>How the course works, the repository, the service you will build, the Definition of Done.</a>
+        <a class="card" href="02-math-foundations.html"><span class="num">2</span> <strong>Mathematical foundations</strong><br>Vectors, similarity, probability, the bootstrap, hypothesis tests and effect sizes.</a>
+        <a class="card" href="03-python-essentials.html"><span class="num">3</span> <strong>Modern Python essentials</strong><br>Typing, dataclasses, Protocols, Pydantic, generators, packaging with uv.</a>
+        <a class="card" href="04-java-essentials.html"><span class="num">4</span> <strong>Modern Java essentials</strong><br>Records, sealed types, pattern matching, streams, Optional, Maven.</a>
+        <a class="card" href="05-concurrency.html"><span class="num">5</span> <strong>Concurrency &amp; resilience</strong><br>asyncio vs virtual threads, semaphores, retries, backoff and jitter.</a>
+        <a class="card" href="06-http-apis.html"><span class="num">6</span> <strong>HTTP APIs &amp; contracts</strong><br>HTTP semantics, OpenAPI, RFC 9457 problem details, SSE streaming.</a>
+        <a class="card" href="07-llm-basics.html"><span class="num">7</span> <strong>Your first LLM call</strong><br>Messages, tokens, sampling, streaming; FastAPI adapter vs Spring AI ChatClient.</a>
+        <a class="card" href="08-numerics-tensors.html"><span class="num">8</span> <strong>Numerics &amp; tensors</strong><br>Floating point, vectorization, the Vector API, tensors and autograd.</a>
+        <a class="card" href="09-architecture.html"><span class="num">9</span> <strong>Enterprise architecture</strong><br>Hexagonal architecture, dependency injection, configuration, logging, errors.</a>
+        <a class="card" href="10-testing-bdd.html"><span class="num">10</span> <strong>Testing &amp; BDD</strong><br>The test pyramid, Gherkin, pytest-bdd and Cucumber on shared features.</a>
+        <a class="card" href="11-docker.html"><span class="num">11</span> <strong>Docker &amp; containers</strong><br>Namespaces, cgroups, layers, multi-stage builds, Compose.</a>
+        <a class="card" href="12-cicd-deploy.html"><span class="num">12</span> <strong>CI/CD &amp; deployment</strong><br>GitHub Actions, image publishing, deploying containers and this site.</a>
+        <a class="card" href="13-lab-exercises.html"><span class="num">13</span> <strong>Lab, exercises &amp; quiz</strong><br>The 14-step lab, graded exercises in both languages, self-check quiz.</a>
+      </div>
+
+      <h2 id="how-to-study">How to study this module</h2>
+      <ol class="steps">
+        <li><strong>Read a chapter, then open the code it describes.</strong> Every chapter links to real files in
+          <code>modules/00-bootcamp/</code>. Use the <em>Python / Java</em> switch at the top to focus on one track or compare both.</li>
+        <li><strong>Run the tests before changing anything.</strong> <code>uv run pytest</code> in <code>python/</code> and
+          <code>mvn verify</code> in <code>java/</code> must both be green on a fresh clone.</li>
+        <li><strong>Do the lab in your primary track, then port it.</strong> The cross-language exercises in
+          <a href="13-lab-exercises.html">chapter 13</a> are where most of the learning happens.</li>
+        <li><strong>Answer the self-check questions</strong> at the end of each chapter without looking, then expand the answers.</li>
+      </ol>
+
+      <div class="callout tip">
+        <strong>Quick start (both services in Docker)</strong>
+        <pre><code>git clone https://github.com/PawanITC/RAG_Agent.git
+cd RAG_Agent/modules/00-bootcamp
+docker compose up --build --wait
+curl -s localhost:8000/health   # Python  -> {"status":"UP"}
+curl -s localhost:8080/health   # Java    -> {"status":"UP", ...}</code></pre>
+      </div>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="../index.html"><small>Back to</small>Course home</a>
+        <a class="next" href="01-orientation.html"><small>Next chapter</small>1. Orientation &amp; architecture</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

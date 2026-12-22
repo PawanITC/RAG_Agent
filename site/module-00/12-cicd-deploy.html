@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>12. CI/CD &amp; deployment · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Continuous integration and delivery theory, the GitHub Actions pipeline of Module 0 job by job, deploying the containers to cloud runtimes, and publishing the course website to Netlify or AWS.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html" aria-current="page">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 12</p>
+      <h1>12. CI/CD &amp; deployment</h1>
+      <p class="lead">A change is not done when it compiles on your laptop; it is done when an automated pipeline has proven it
+        correct in both languages, packaged it as an immutable image and made it deployable. This chapter covers the theory of
+        continuous integration and delivery, walks through the Module 0 GitHub Actions workflow job by job, maps the containers
+        onto cloud runtimes and shows how this very website is published.</p>
+      <div class="meta">
+        <span class="badge">≈ 70 minutes</span>
+        <span class="badge">GitHub Actions · GHCR</span>
+        <span class="badge">Netlify · AWS S3 + CloudFront · Amplify</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Distinguish continuous integration, continuous delivery and continuous deployment.</li>
+          <li>Explain quality gates, "build once, deploy many" and why artifacts must be immutable and traceable.</li>
+          <li>Read and modify a GitHub Actions workflow: triggers, jobs, <code>needs</code>, matrices, concurrency, permissions, caches, artifacts.</li>
+          <li>Choose a container runtime (App Runner, ECS Fargate, Cloud Run, Azure Container Apps, Kubernetes) and wire its health probes.</li>
+          <li>Deploy the static course site to Netlify, AWS S3 + CloudFront or AWS Amplify.</li>
+        </ul>
+      </section>
+
+      <h2 id="theory">CI, continuous delivery, continuous deployment</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Practice</th><th>Definition</th><th>Gate to production</th></tr></thead>
+          <tbody>
+            <tr><td>Continuous integration (CI)</td><td>Every change is merged to the mainline frequently and verified by an automated build and test run</td><td>-</td></tr>
+            <tr><td>Continuous delivery</td><td>Every change that passes the pipeline produces a release candidate that <em>could</em> be deployed at the push of a button</td><td>Human decision</td></tr>
+            <tr><td>Continuous deployment</td><td>Every change that passes the pipeline is deployed automatically</td><td>The pipeline itself</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Trunk-based development</strong> keeps branches short-lived (hours to a couple of days) and merges into <code>main</code> behind a
+        green pipeline. The longer a branch lives, the larger the merge and the later integration bugs appear; the
+        <em>Accelerate</em> research (Forsgren, Humble, Kim) links short-lived branches and fast pipelines with both higher delivery speed
+        and lower change-failure rate.</p>
+      <h3 id="gates">Quality gates</h3>
+      <p>A <strong>quality gate</strong> is a pipeline step that must pass before the next stage runs. Order gates from cheapest and fastest to
+        most expensive so that most failures are reported in a minute, not after a 10-minute container build:</p>
+      <div class="diagram" role="img" aria-label="Pipeline stages">  lint/format -&gt; types -&gt; unit + API + BDD -&gt; build images -&gt; acceptance (cross-language) -&gt; [eval gate] -&gt; push -&gt; deploy
+     seconds       seconds      ~1 min           minutes            minutes                     later labs     main only</div>
+      <p>From Lab 1 onwards an <strong>evaluation gate</strong> joins the chain: a change that lowers answer faithfulness or retrieval recall
+        below a threshold fails CI exactly like a failing unit test. Module 0 has no model quality to measure yet, so the gate is the
+        acceptance suite.</p>
+      <h3 id="artifacts">Build once, deploy many; immutable, traceable artifacts</h3>
+      <ul>
+        <li><strong>Immutable:</strong> an image is never modified after it is built; configuration differences between environments come from
+          environment variables (the <code>BOOTCAMP_*</code> settings), not from rebuilding.</li>
+        <li><strong>Traceable:</strong> each image is tagged with the git commit SHA, so any running container can be traced to the exact source
+          that produced it. <code>:latest</code> is a convenience pointer, never a deployment reference.</li>
+        <li><strong>Build once:</strong> the bytes you tested are the bytes you deploy to staging and production; rebuilding per environment
+          re-resolves base images and dependencies and silently changes what you ship.</li>
+      </ul>
+      <div class="callout warning">
+        <strong>An honest gap in Module 0</strong>
+        <p>The <code>publish</code> job rebuilds the images from the same commit rather than pushing the exact images the acceptance job tested.
+          Pinned lockfiles and base-image tags make the result near-identical, but not guaranteed. Lab 21 closes the gap by building once,
+          pushing to the registry by digest, and testing and promoting that digest.</p>
+      </div>
+
+      <h2 id="actions">GitHub Actions concepts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Concept</th><th>Meaning</th><th>In our workflow</th></tr></thead>
+          <tbody>
+            <tr><td>Trigger (<code>on:</code>) with path filters</td><td>Which events start the workflow</td><td>Push to <code>main</code> and pull requests touching <code>modules/00-bootcamp/**</code> or the workflow file; manual <code>workflow_dispatch</code></td></tr>
+            <tr><td>Job</td><td>A set of steps on a fresh runner VM; jobs run in parallel by default</td><td><code>python</code>, <code>java</code>, <code>acceptance</code>, <code>publish</code></td></tr>
+            <tr><td><code>needs</code></td><td>Dependency between jobs (a DAG)</td><td><code>acceptance</code> needs both tracks; <code>publish</code> needs <code>acceptance</code></td></tr>
+            <tr><td>Matrix</td><td>Run one job definition for several parameter values</td><td><code>track: [python, java]</code> in <code>publish</code></td></tr>
+            <tr><td>Concurrency</td><td>Serialise or cancel overlapping runs</td><td>A new push cancels the in-progress run for the same ref</td></tr>
+            <tr><td>Permissions</td><td>Scope of the automatic <code>GITHUB_TOKEN</code></td><td><code>contents: read</code> everywhere; <code>packages: write</code> only in <code>publish</code></td></tr>
+            <tr><td>Caching</td><td>Reuse downloads between runs</td><td><code>setup-uv</code> <code>enable-cache</code>; <code>setup-java</code> <code>cache: maven</code></td></tr>
+            <tr><td>Artifacts</td><td>Files kept after the run</td><td>JUnit XML, coverage XML, Surefire and Cucumber reports, uploaded with <code>if: always()</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout theory">
+        <strong>Least privilege</strong>
+        <p>A workflow triggered by a pull request runs code the reviewer has not yet approved. Granting the token only
+          <code>contents: read</code>, and widening it to <code>packages: write</code> in the single job that runs on <code>main</code>, bounds the damage
+          a malicious or buggy change can do.</p>
+      </div>
+
+      <h2 id="workflow">The Module 0 workflow, job by job</h2>
+      <p>File: <code>.github/workflows/module-00-bootcamp.yml</code>.</p>
+      <pre><code><span class="c"># Header: triggers, permissions, concurrency</span>
+name: module-00-bootcamp
+
+on:
+  push:
+    branches: [main]
+    paths: ["modules/00-bootcamp/**", ".github/workflows/module-00-bootcamp.yml"]
+  pull_request:
+    paths: ["modules/00-bootcamp/**", ".github/workflows/module-00-bootcamp.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MODULE_DIR: modules/00-bootcamp</code></pre>
+      <div class="diagram" role="img" aria-label="Job graph">   +--------+     +-------+
+   | python |     | java  |      run in parallel (fast feedback per track)
+   +---+----+     +---+---+
+       +------+-------+
+              v
+       +------------+
+       | acceptance |             docker compose up --wait; 2 suites x 2 containers
+       +-----+------+
+             v   (push to main only)
+       +------------------------+
+       | publish [python, java] | matrix -&gt; ghcr.io ... :latest and :&lt;sha&gt;
+       +------------------------+</div>
+
+      <h3 id="job-tracks">Jobs <code>python</code> and <code>java</code>: per-track gates</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code>  python:
+    name: Python track (FastAPI)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/00-bootcamp/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked
+      - name: Lint and format
+        run: uv run ruff check . &amp;&amp; uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Unit, API, contract and BDD tests
+        run: uv run pytest --cov --cov-report=term --cov-report=xml --junitxml=test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-test-results
+          ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>  java:
+    name: Java track (Spring Boot + Spring AI)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/00-bootcamp/java
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Unit, API, contract and BDD tests
+        run: mvn -B verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-test-results
+          ...   # surefire-reports and cucumber-report.html</code></pre></div>
+      </div>
+      <div class="track-python"><p><strong>Python gates:</strong> <code>--locked</code> fails if the lockfile is stale; ruff enforces lint and formatting;
+        mypy runs in strict mode; pytest fails below 85% coverage (<code>fail_under = 85</code>) and treats warnings as errors
+        (<code>filterwarnings = ["error"]</code>), so deprecations surface in CI instead of in production.</p></div>
+      <div class="track-java"><p><strong>Java gates:</strong> <code>mvn -B verify</code> compiles, runs unit, MockMvc API and Cucumber tests (against an
+        in-process server) and packages the jar. <code>-B</code> (batch mode) gives clean, non-interactive logs.</p></div>
+
+      <h3 id="job-acceptance">Job <code>acceptance</code>: the cross-language contract gate</h3>
+      <pre><code>  acceptance:
+    name: Containers + cross-language acceptance tests
+    needs: [python, java]
+    steps:
+      - ...   # checkout, setup-uv, setup-java
+      - name: Build images and start both services
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Python BDD suite against the Python AND Java containers
+        run: |
+          BOOTCAMP_BASE_URL=http://localhost:8000 uv run pytest tests/bdd -p no:cacheprovider
+          BOOTCAMP_BASE_URL=http://localhost:8080 uv run pytest tests/bdd -p no:cacheprovider
+      - name: Java Cucumber suite against the Java AND Python containers
+        run: |
+          BOOTCAMP_BASE_URL=http://localhost:8080 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
+          BOOTCAMP_BASE_URL=http://localhost:8000 mvn -B test -Dtest=CucumberAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Container logs
+        if: always()
+        run: docker compose logs --no-color &amp;&amp; docker compose down</code></pre>
+      <p>This is the most valuable job in the pipeline. It runs the <em>same</em> Gherkin features with both step-definition suites against
+        both <em>real containers</em>: 2 suites × 2 implementations = 4 runs. A green result proves that the two services are
+        interchangeable at the HTTP level - the essence of a shared contract (<a href="10-testing-bdd.html">chapter 10</a>). It also
+        doubles as the container smoke test: images build, start as non-root, pass their health checks and serve traffic.</p>
+
+      <h3 id="job-publish">Job <code>publish</code>: push immutable images</h3>
+      <pre><code>  publish:
+    name: Publish images to GitHub Container Registry
+    if: github.event_name == 'push' &amp;&amp; github.ref == 'refs/heads/main'
+    needs: [acceptance]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        track: [python, java]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.MODULE_DIR }}/${{ matrix.track }}
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/rag-course-bootcamp-${{ matrix.track }}:latest
+            ghcr.io/${{ github.repository_owner }}/rag-course-bootcamp-${{ matrix.track }}:${{ github.sha }}</code></pre>
+      <p>Pull requests never publish (the <code>if:</code> condition), no long-lived registry password exists (the ephemeral
+        <code>GITHUB_TOKEN</code> is used), and each image carries the commit SHA as an immutable tag.</p>
+
+      <h2 id="cloud">Deploying the containers</h2>
+      <p>Because both services are standard OCI images that listen on a port, read configuration from the environment and expose a
+        health endpoint, they run unchanged on any container platform:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Platform</th><th>Model</th><th>Health checks</th><th>Good for</th></tr></thead>
+          <tbody>
+            <tr><td>AWS App Runner</td><td>Fully managed: image in, HTTPS URL out</td><td>HTTP path (e.g. <code>/health</code>)</td><td>Simplest AWS option for a single service</td></tr>
+            <tr><td>AWS ECS on Fargate</td><td>Serverless tasks behind a load balancer</td><td>Target-group HTTP check + container health check</td><td>Production AWS workloads, VPC integration</td></tr>
+            <tr><td>Google Cloud Run</td><td>Request-driven, scales to zero; injects <code>PORT</code></td><td>Startup and liveness probes</td><td>Bursty, low-traffic APIs</td></tr>
+            <tr><td>Azure Container Apps</td><td>Managed, KEDA-based scaling</td><td>Liveness, readiness, startup probes</td><td>Azure-centric teams</td></tr>
+            <tr><td>Kubernetes</td><td>Full control, most operational effort</td><td>Separate liveness, readiness, startup probes</td><td>Many services, platform teams</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Two details of the Java configuration exist precisely for these platforms:</p>
+      <pre><code><span class="c"># java/src/main/resources/application.yml (abridged)</span>
+server:
+  port: ${PORT:8080}          # Cloud Run and others inject PORT
+  shutdown: graceful          # finish in-flight requests on SIGTERM
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
+      path-mapping:
+        health: health
+  endpoint:
+    health:
+      probes:
+        enabled: true         # /health/liveness and /health/readiness</code></pre>
+      <p>A Kubernetes deployment would then use:</p>
+      <pre><code>livenessProbe:
+  httpGet: { path: /health/liveness, port: 8080 }
+readinessProbe:
+  httpGet: { path: /health/readiness, port: 8080 }
+startupProbe:
+  httpGet: { path: /health, port: 8080 }
+  failureThreshold: 30
+  periodSeconds: 2</code></pre>
+      <div class="callout danger">
+        <strong>Secrets in the cloud</strong>
+        <p><code>BOOTCAMP_LLM_API_KEY</code> must come from the platform's secret store (AWS Secrets Manager, GCP Secret Manager, Azure Key
+          Vault, Kubernetes Secrets) injected as an environment variable - never from the image, the repository or the workflow file.</p>
+      </div>
+
+      <h2 id="site">Deploying the course website</h2>
+      <p>The site is plain static HTML, CSS and JavaScript in <code>site/</code>: no build step, no server code. Every deployment option below
+        first runs <code>python tools/check_site.py site</code>, the same checker CI runs, so a broken link or missing chapter fails the
+        deploy instead of reaching readers.</p>
+
+      <h3 id="netlify">Option 1: Netlify</h3>
+      <pre><code><span class="c"># netlify.toml (repository root, abridged)</span>
+[build]
+  publish = "site"
+  command = "python3 tools/check_site.py site"   # fail the deploy on broken internal links
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Content-Security-Policy = "default-src 'self'; ..."</code></pre>
+      <p>Connect the GitHub repository in the Netlify UI (every push to <code>main</code> deploys, every pull request gets a preview URL), or
+        deploy from a terminal:</p>
+      <pre><code>npx netlify-cli deploy --dir=site --prod</code></pre>
+
+      <h3 id="aws-s3">Option 2: AWS S3 + CloudFront (infrastructure as code)</h3>
+      <p><code>infra/aws/static-site.yaml</code> is a CloudFormation template that creates:</p>
+      <ul>
+        <li>a <strong>private, encrypted, versioned S3 bucket</strong> with all public access blocked;</li>
+        <li>a <strong>CloudFront distribution</strong> that reads the bucket through <strong>Origin Access Control</strong> (OAC) - the bucket policy
+          allows <code>s3:GetObject</code> only to this distribution;</li>
+        <li>a <strong>CloudFront Function</strong> on viewer-request that rewrites <code>/path/</code> to <code>/path/index.html</code> (S3 has no directory indexes behind OAC);</li>
+        <li><strong>HTTPS redirect</strong>, HTTP/2 and HTTP/3, compression, the AWS managed <em>CachingOptimized</em> and <em>SecurityHeadersPolicy</em> policies, and <code>/404.html</code> for missing pages;</li>
+        <li>outputs <code>BucketName</code>, <code>DistributionId</code> and <code>SiteUrl</code>.</li>
+      </ul>
+      <pre><code><span class="c"># one-time: create the stack</span>
+aws cloudformation deploy --template-file infra/aws/static-site.yaml --stack-name rag-course-site
+
+<span class="c"># every release: check, upload, invalidate</span>
+infra/aws/deploy-site.sh rag-course-site</code></pre>
+      <p><code>deploy-site.sh</code> runs the site checker, reads <code>BucketName</code> and <code>DistributionId</code> from the stack outputs, runs
+        <code>aws s3 sync --delete</code> (HTML with <code>max-age=0, must-revalidate</code>, other assets cached for a day) and finally creates
+        a CloudFront invalidation for <code>/*</code> so edge caches serve the new version.</p>
+      <div class="diagram" role="img" aria-label="S3 CloudFront architecture">  browser --HTTPS--&gt; CloudFront edge --(viewer-request fn: /x/ -&gt; /x/index.html)
+                         |  security headers, cache
+                         +--OAC (SigV4)--&gt; private S3 bucket  (no public access)</div>
+
+      <h3 id="amplify">Option 3: AWS Amplify Hosting</h3>
+      <pre><code><span class="c"># amplify.yml (abridged)</span>
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - python3 tools/check_site.py site
+  artifacts:
+    baseDirectory: site
+    files:
+      - "**/*"
+  customHeaders:
+    ...</code></pre>
+      <p>Amplify is the managed equivalent of option 2: connect the repository in the console and it builds (checks) and serves
+        <code>site/</code> on every push, with per-branch previews.</p>
+
+      <h3 id="site-ci">Site validation in CI</h3>
+      <pre><code><span class="c"># .github/workflows/site.yml (abridged)</span>
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "tools/check_site.py", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["site/**", "tools/check_site.py", ".github/workflows/site.yml"]
+jobs:
+  check:
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check HTML structure, internal links and anchors
+        run: python tools/check_site.py site</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Option</th><th>Effort</th><th>Control</th><th>Previews per PR</th></tr></thead>
+          <tbody>
+            <tr><td>Netlify</td><td>Lowest</td><td>Headers, redirects</td><td>Yes</td></tr>
+            <tr><td>Amplify</td><td>Low</td><td>Headers, branches, AWS account</td><td>Yes</td></tr>
+            <tr><td>S3 + CloudFront</td><td>Medium (IaC)</td><td>Full: caching, functions, WAF, custom domains</td><td>Not built in</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>What separates continuous delivery from continuous deployment?</summary>
+          <p>Both keep every green commit releasable. Continuous delivery requires a human decision to deploy; continuous deployment
+            deploys automatically whenever the pipeline passes.</p></details>
+        <details><summary>Why are the <code>python</code> and <code>java</code> jobs run before, rather than inside, the <code>acceptance</code> job?</summary>
+          <p>They are cheaper and faster and run in parallel, so most defects are reported within a minute and the expensive container
+            build runs only for changes that already pass per-track tests.</p></details>
+        <details><summary>Why tag images with <code>${{ github.sha }}</code> in addition to <code>latest</code>?</summary>
+          <p>The SHA tag is unique and never moved, so a deployment can reference exactly one build, be traced to its source and be
+            rolled back precisely. <code>latest</code> changes on every push.</p></details>
+        <details><summary>What does <code>concurrency: cancel-in-progress: true</code> buy, and when would you not want it?</summary>
+          <p>Superseded runs on the same branch are cancelled, saving runner minutes and giving faster feedback. For deployment jobs you
+            may prefer queuing so a deploy is never interrupted half-way.</p></details>
+        <details><summary>Why does the workflow give <code>packages: write</code> only to the <code>publish</code> job?</summary>
+          <p>Least privilege: jobs that run pull-request code only need to read the repository. Only the job that runs on <code>main</code>
+            after all gates pass may write to the registry.</p></details>
+        <details><summary>What is the difference between <code>/health/liveness</code> and <code>/health/readiness</code> for Kubernetes?</summary>
+          <p>A failing liveness probe restarts the container; a failing readiness probe removes it from load-balancing without a restart
+            (e.g. while warming up or when a dependency is down).</p></details>
+        <details><summary>Why does the S3 + CloudFront template need a CloudFront Function?</summary>
+          <p>With a private bucket behind OAC, S3's website-hosting directory index is unavailable, so <code>/module-00/</code> would return 403.
+            The function rewrites directory URLs to <code>index.html</code> at the edge.</p></details>
+        <details><summary>After <code>aws s3 sync</code>, why is an invalidation still needed?</summary>
+          <p>CloudFront edges keep cached copies until they expire. An invalidation forces them to fetch the new objects so readers see
+            the release immediately.</p></details>
+      </section>
+
+      <h2 id="reading">Further reading</h2>
+      <ul>
+        <li>Jez Humble and David Farley, <em>Continuous Delivery</em>, Addison-Wesley, 2010.</li>
+        <li>Nicole Forsgren, Jez Humble and Gene Kim, <em>Accelerate</em>, IT Revolution, 2018.</li>
+        <li>GitHub Actions documentation - <a href="https://docs.github.com/en/actions">docs.github.com/en/actions</a>.</li>
+        <li>Kubernetes documentation, "Configure Liveness, Readiness and Startup Probes" - <a href="https://kubernetes.io/docs/">kubernetes.io/docs</a>.</li>
+        <li>Spring Boot reference, Actuator "Kubernetes Probes" - <a href="https://docs.spring.io/spring-boot/">docs.spring.io/spring-boot</a>.</li>
+        <li>Netlify file-based configuration - <a href="https://docs.netlify.com/">docs.netlify.com</a>.</li>
+        <li>Amazon CloudFront Developer Guide (Origin Access Control, CloudFront Functions) - <a href="https://docs.aws.amazon.com/cloudfront/">docs.aws.amazon.com/cloudfront</a>.</li>
+        <li>AWS Amplify Hosting documentation - <a href="https://docs.aws.amazon.com/amplify/">docs.aws.amazon.com/amplify</a>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="11-docker.html"><small>Previous chapter</small>11. Docker &amp; containers</a>
+        <a class="next" href="13-lab-exercises.html"><small>Next chapter</small>13. Lab, exercises &amp; quiz</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# All settings come from BOOTCAMP_* environment variables - the same ones the Python track reads.
+spring:
+  application:
+    name: bootcamp-java
+  threads:
+    virtual:
+      enabled: true          # Tomcat serves each request on a virtual thread
+  ai:
+    openai:                  # any OpenAI-compatible endpoint: OpenAI, Ollama, vLLM, LM Studio ...
+      api-key: ${BOOTCAMP_LLM_API_KEY:not-set}
+      base-url: ${BOOTCAMP_LLM_BASE_URL:http://localhost:11434/v1}
+      timeout: ${BOOTCAMP_LLM_TIMEOUT_SECONDS:60}s
+      max-retries: 0         # retries are a domain concern (see Retrier), not hidden in the SDK
+      chat:
+        model: ${bootcamp.llm.model}
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
+      path-mapping:
+        health: health       # GET /health, as required by the shared contract
+  endpoint:
+    health:
+      probes:
+        enabled: true        # also /health/liveness and /health/readiness for Kubernetes
+
+logging:
+  structured:
+    format:
+      console: ecs           # one JSON object per log line (Elastic Common Schema)
+  level:
+    root: ${BOOTCAMP_LOG_LEVEL:INFO}
+
+bootcamp:
+  llm:
+    provider: ${BOOTCAMP_LLM_PROVIDER:fake}
+    model: ${BOOTCAMP_LLM_MODEL:llama3.2}
+  batch:
+    max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}
+  retry:
+    max-attempts: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:3}
+    base-delay-seconds: ${BOOTCAMP_RETRY_BASE_DELAY_SECONDS:0.05}
+    max-delay-seconds: ${BOOTCAMP_RETRY_MAX_DELAY_SECONDS:2.0}

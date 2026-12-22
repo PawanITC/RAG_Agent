@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>9. Enterprise architecture · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Ports and adapters, the dependency rule, composition roots, dependency injection, 12-factor configuration, structured logging and error mapping in the FastAPI and Spring Boot services.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html" aria-current="page">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 9. Enterprise architecture</p>
+      <h1>9. Enterprise architecture</h1>
+      <p class="lead">An LLM application is mostly ordinary software: configuration, HTTP, errors, logs, tests.
+        This chapter dissects how both Module 0 services are built - ports and adapters, one composition root,
+        dependency injection, 12-factor configuration, structured logs and error mapping at the edge - so that every
+        later lab can swap a model, a vector store or a framework without rewriting the business logic.</p>
+      <div class="meta">
+        <span class="badge">≈ 75 minutes</span>
+        <span class="badge">Prerequisites: chapters 3, 4, 6</span>
+        <span class="badge python">FastAPI · Depends · pydantic-settings</span>
+        <span class="badge java">Spring Boot · @Configuration · @ConfigurationProperties</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>State the dependency rule and explain how ports and adapters (hexagonal architecture) enforce it.</li>
+          <li>Map every file of both services to its layer: domain, infrastructure, API, configuration / composition root.</li>
+          <li>Explain what a composition root is and compare <code>container.py</code> with Spring <code>@Configuration</code> classes.</li>
+          <li>Use dependency injection for testing: FastAPI <code>Depends</code> and <code>create_app(settings, llm)</code>; Spring constructor injection, <code>@ConditionalOnProperty</code> and <code>@MockitoBean</code>.</li>
+          <li>Apply 12-factor configuration, structured logging with correlation IDs, and edge error mapping to RFC 9457 problem details.</li>
+          <li>Judge when this architecture pays off and when it is overkill.</li>
+        </ul>
+      </section>
+
+      <h2 id="why">Why architecture matters for AI systems</h2>
+      <p>AI components change faster than anything else in the stack. In a year you will likely switch model
+        providers, embedding models, vector databases and agent frameworks - possibly several times. If the
+        vendor SDK is imported in your business logic, every switch is a rewrite and every test needs a network.
+        The goal of this chapter's structure is simple: <strong>the code that encodes what your system does
+        must not depend on the code that encodes how it talks to the outside world</strong>.</p>
+
+      <h2 id="hexagonal">Layered vs hexagonal architecture</h2>
+      <p>The classic <strong>layered</strong> architecture stacks presentation on business logic on data access,
+        each depending on the one below. Its flaw is that the business layer depends on the persistence layer - so
+        the database (or today, the LLM SDK) leaks upward.</p>
+      <p><strong>Hexagonal architecture</strong> (Alistair Cockburn, 2005, also called <em>ports and adapters</em>)
+        inverts that dependency. The domain sits in the centre and declares <strong>ports</strong> - interfaces
+        describing what it needs (an LLM client) or offers (a chat service). <strong>Adapters</strong> on the outside
+        implement those ports for a concrete technology (an OpenAI-compatible HTTP API, a deterministic fake) or drive
+        the domain (HTTP controllers, a CLI, a test).</p>
+
+      <div class="diagram" role="img" aria-label="Dependency diagram of the ports and adapters architecture">          driving adapters                         driven adapters
+   +------------------------+               +-----------------------------+
+   | api/  (HTTP routes,    |               | infrastructure/llm/         |
+   |  DTOs, error mapping)  |               |  FakeLlmClient              |
+   +-----------+------------+               |  OpenAICompatibleLlmClient  |
+               |  calls                      |  SpringAiLlmClient          |
+               v                             +--------------+--------------+
+   +-------------------------------------------+            | implements
+   |  domain/                                  |            |
+   |   services: ChatService, BatchChatService |&lt;-----------+
+   |   ports:    LlmClient  ----------------------  (interface owned by the domain)
+   |   models, errors, retry, vector math,     |
+   |   statistics        (no framework imports)|
+   +-------------------------------------------+
+               ^
+               |  constructs and wires everything
+   +-----------+-------------------------------+
+   | composition root: container.py            |
+   |   / config/*Configuration.java            |
+   +-------------------------------------------+
+
+   Every arrow points INWARD toward the domain. The domain points at nothing.</div>
+
+      <div class="callout theory">
+        <strong>The dependency rule</strong>
+        <p>Source-code dependencies may only point inward, toward higher-level policy (Robert C. Martin, <em>Clean
+          Architecture</em>). The trick that makes this possible is the <em>dependency inversion principle</em>: the
+          high-level module owns the interface (<code>LlmClient</code> lives in <code>domain</code>), and the
+          low-level module implements it. At runtime calls flow outward to the LLM; at compile time dependencies point
+          inward to the port.</p>
+      </div>
+
+      <h3 id="port">The port, once per language</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/domain/ports.py (abridged)
+class LlmClient(Protocol):
+    """A chat-completion capable language model."""
+
+    @property
+    def provider(self) -&gt; str: ...
+
+    @property
+    def model(self) -&gt; str: ...
+
+    async def complete(self, prompt: ChatPrompt) -&gt; str: ...
+
+    def stream(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]: ...
+
+    async def aclose(self) -&gt; None: ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// src/main/java/com/ragcourse/bootcamp/domain/port/LlmClient.java (abridged)
+public interface LlmClient {
+
+    String provider();
+
+    String model();
+
+    String complete(ChatPrompt prompt);
+
+    /** Returns the reply in chunks as the model produces them. Callers must close the stream. */
+    Stream&lt;String&gt; stream(ChatPrompt prompt);
+}</code></pre></div>
+      </div>
+      <div class="track-python"><p>A <code>Protocol</code> is <em>structural</em>: adapters do not inherit from it,
+        they just have the right methods, and mypy checks the match where an adapter is passed as an
+        <code>LlmClient</code>. The domain therefore never imports an adapter, not even to subclass it.</p></div>
+      <div class="track-java"><p>A Java interface is <em>nominal</em>: adapters declare
+        <code>implements LlmClient</code>. The dependency still points inward - <code>infrastructure</code> imports
+        <code>domain.port</code>, never the reverse. Note there is no <code>aclose</code>: the Spring container
+        manages adapter lifecycles, and <code>stream</code> returns a closeable <code>Stream</code>.</p></div>
+
+      <h2 id="trees">The two project trees side by side</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Layer</th><th>Python (<code>python/src/bootcamp/</code>)</th><th>Java (<code>java/src/main/java/com/ragcourse/bootcamp/</code>)</th><th>May import</th></tr></thead>
+          <tbody>
+            <tr><td>Domain</td><td><code>domain/</code>: <code>models.py</code>, <code>errors.py</code>, <code>ports.py</code>, <code>retry.py</code>, <code>services.py</code>, <code>vector_math.py</code>, <code>statistics.py</code></td><td><code>domain/model</code>, <code>domain/error</code>, <code>domain/port</code>, <code>domain/service</code></td><td>standard library, NumPy - nothing else</td></tr>
+            <tr><td>Infrastructure</td><td><code>infrastructure/llm/fake.py</code>, <code>infrastructure/llm/openai_compatible.py</code></td><td><code>infrastructure/llm/FakeLlmClient</code>, <code>SpringAiLlmClient</code></td><td>domain + vendor SDKs</td></tr>
+            <tr><td>API (HTTP)</td><td><code>api/routes/</code>, <code>api/schemas.py</code>, <code>api/errors.py</code>, <code>api/middleware.py</code>, <code>api/dependencies.py</code></td><td><code>api/*Controller</code>, <code>api/dto</code>, <code>api/error/ApiExceptionHandler</code>, <code>api/filter/RequestIdFilter</code></td><td>domain + web framework</td></tr>
+            <tr><td>Config / composition root</td><td><code>core/config.py</code>, <code>core/logging.py</code>, <code>container.py</code>, <code>main.py</code></td><td><code>config/BootcampProperties</code>, <code>LlmConfiguration</code>, <code>ServiceConfiguration</code>, <code>BootcampApplication</code>, <code>application.yml</code></td><td>everything</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The parallel is deliberate: once you can navigate one track you can navigate the other, and every later lab
+        uses the same four layers.</p>
+
+      <h2 id="composition-root">The composition root</h2>
+      <p>A <strong>composition root</strong> (Mark Seemann's term) is the single place where the object graph is
+        assembled: concrete adapters are chosen and passed into the domain services that need them. Everything else
+        receives its collaborators and never constructs them. Choosing the LLM provider is therefore a one-line
+        decision in one file.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/container.py (abridged)
+"""Composition root: the only place that knows which adapter implements which port."""
+
+@dataclass(frozen=True, slots=True)
+class Container:
+    settings: Settings
+    llm: LlmClient
+    chat_service: ChatService
+    batch_chat_service: BatchChatService
+
+
+def build_llm_client(settings: Settings) -&gt; LlmClient:
+    if settings.llm_provider == "fake":
+        return FakeLlmClient()
+    return OpenAICompatibleLlmClient(
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key.get_secret_value(),
+        model=settings.llm_model,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+
+
+def build_container(settings: Settings, llm: LlmClient | None = None) -&gt; Container:
+    llm = llm or build_llm_client(settings)
+    policy = RetryPolicy(
+        max_attempts=settings.retry_max_attempts,
+        base_delay_seconds=settings.retry_base_delay_seconds,
+        max_delay_seconds=settings.retry_max_delay_seconds,
+    )
+    return Container(
+        settings=settings,
+        llm=llm,
+        chat_service=ChatService(llm),
+        batch_chat_service=BatchChatService(llm, policy, settings.batch_max_concurrency),
+    )</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// config/LlmConfiguration.java (abridged)
+@Configuration(proxyBeanMethods = false)
+public class LlmConfiguration {
+
+    @Bean
+    @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "fake", matchIfMissing = true)
+    LlmClient fakeLlmClient() {
+        return new FakeLlmClient();
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "openai")
+    LlmClient springAiLlmClient(ChatClient.Builder chatClientBuilder, BootcampProperties properties) {
+        return new SpringAiLlmClient(chatClientBuilder.build(), "openai", properties.llm().model());
+    }
+}
+
+// config/ServiceConfiguration.java (abridged)
+/**
+ * Composition root: the domain classes have no Spring annotations, so they are wired here.
+ * Keeping Spring out of the domain makes it a plain-Java library that is trivial to unit test.
+ */
+@Configuration(proxyBeanMethods = false)
+public class ServiceConfiguration {
+
+    public static final String STREAMING_EXECUTOR = "streamingExecutor";
+
+    @Bean
+    ChatService chatService(LlmClient llm) {
+        return new ChatService(llm);
+    }
+
+    @Bean
+    BatchChatService batchChatService(LlmClient llm, BootcampProperties properties) {
+        BootcampProperties.Retry retry = properties.retry();
+        RetryPolicy policy = new RetryPolicy(retry.maxAttempts(), retry.baseDelay(), retry.maxDelay());
+        return new BatchChatService(llm, new Retrier(policy), properties.batch().maxConcurrency());
+    }
+
+    /** One cheap virtual thread per streaming response. */
+    @Bean(name = STREAMING_EXECUTOR, destroyMethod = "close")
+    ExecutorService streamingExecutor() {
+        return Executors.newVirtualThreadPerTaskExecutor();
+    }
+}</code></pre></div>
+      </div>
+      <div class="callout tip">
+        <strong>No <code>@Service</code> on domain classes</strong>
+        <p>It is common to annotate business classes with <code>@Service</code> or <code>@Component</code> and let
+          component scanning find them. The course deliberately does not: the Java domain package has zero Spring
+          imports, so it compiles and unit-tests as a plain library and could move to another framework untouched.
+          The price is a few explicit <code>@Bean</code> methods - which double as readable wiring documentation.</p>
+      </div>
+
+      <h2 id="di">Dependency injection</h2>
+      <p><strong>Dependency injection</strong> means an object receives its collaborators instead of creating or
+        looking them up (Fowler, 2004). Constructor injection is preferred: dependencies are explicit, objects are
+        complete after construction, and tests pass fakes through the same constructor.</p>
+
+      <h3 id="di-python">Python: <code>app.state</code> plus <code>Depends</code></h3>
+      <div class="track-python">
+        <p>The FastAPI lifespan builds the container once at startup and stores it on <code>app.state</code>; small
+          provider functions expose pieces of it to routes through <code>Depends</code>.</p>
+      </div>
+      <pre><code># src/bootcamp/api/dependencies.py (abridged)
+def get_container(request: Request) -&gt; Container:
+    return cast(Container, request.app.state.container)
+
+
+def get_chat_service(container: Annotated[Container, Depends(get_container)]) -&gt; ChatService:
+    return container.chat_service
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+BatchChatServiceDep = Annotated[BatchChatService, Depends(get_batch_chat_service)]
+
+# src/bootcamp/api/routes/chat.py (abridged)
+@router.post("", operation_id="chat")
+async def chat(body: ChatRequest, service: ChatServiceDep) -&gt; ChatResponse:
+    reply = await service.chat(body.to_prompt())
+    return ChatResponse(reply=reply.reply, provider=reply.provider, model=reply.model)</code></pre>
+
+      <h3 id="di-java">Java: constructor injection</h3>
+      <pre><code>// api/ChatController.java (abridged)
+@RestController
+@RequestMapping("/chat")
+public class ChatController {
+
+    private final ChatService chatService;
+    private final BatchChatService batchChatService;
+    private final ExecutorService streamingExecutor;
+
+    public ChatController(ChatService chatService, BatchChatService batchChatService,
+            @Qualifier(ServiceConfiguration.STREAMING_EXECUTOR) ExecutorService streamingExecutor) {
+        this.chatService = chatService;
+        this.batchChatService = batchChatService;
+        this.streamingExecutor = streamingExecutor;
+    }
+    ...
+}</code></pre>
+      <p>A single constructor needs no <code>@Autowired</code>; Spring resolves each parameter by type, and
+        <code>@Qualifier</code> picks the named executor bean when more than one <code>ExecutorService</code> could
+        exist. Exactly one <code>LlmClient</code> bean is created because the two <code>@ConditionalOnProperty</code>
+        conditions are mutually exclusive.</p>
+
+      <h3 id="di-testing">What DI buys in tests</h3>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># tests/api/test_api.py (abridged) - inject a scripted fake through the factory
+def factory(llm: FakeLlmClient) -&gt; TestClient:
+    client = TestClient(create_app(settings, llm)).__enter__()
+    clients.append(client)
+    return client</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// api/ProviderErrorMappingTest.java (abridged) - replace the LlmClient bean with a mock
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class ProviderErrorMappingTest {
+
+    @MockitoBean
+    private LlmClient llm;
+
+    @Test
+    void transientProviderErrorsReturn503() {
+        when(llm.complete(any())).thenThrow(new TransientLlmException("slow"));
+        ApiTest.assertProblem(chat(), 503);
+    }
+    ...
+}</code></pre></div>
+      </div>
+      <p>Neither test touches a network, and neither needed a single line of production code to change. Because
+        <code>build_container(settings, llm)</code> uses the injected client when one is given, the Python factory
+        is the test seam; in Java the Spring context is, and <code>@MockitoBean</code> overrides one bean in it.</p>
+
+      <h2 id="app-factory">The application factory</h2>
+      <p><code>create_app</code> builds a fresh, fully configured application each time it is called, instead of
+        creating a module-level global <code>app</code> at import time. That makes tests independent (each gets its own
+        container and settings) and keeps importing the module free of side effects.</p>
+      <pre><code># src/bootcamp/main.py (abridged)
+def create_app(settings: Settings | None = None, llm: LlmClient | None = None) -&gt; FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -&gt; AsyncIterator[None]:
+        container = build_container(settings, llm)
+        app.state.container = container
+        try:
+            yield
+        finally:
+            await container.llm.aclose()
+
+    app = FastAPI(title="RAG Course - Module 0 Bootcamp (Python track)", version=__version__, lifespan=lifespan)
+    app.add_middleware(RequestIdMiddleware)
+    register_exception_handlers(app)
+    for module in (health, chat, vectors, statistics):
+        app.include_router(module.router)
+    return app</code></pre>
+      <p>Uvicorn calls it with <code>uvicorn bootcamp.main:create_app --factory</code>. The Spring equivalent is
+        <code>SpringApplication.run(BootcampApplication.class, args)</code>: each <code>@SpringBootTest</code> gets an
+        application context built the same way (Spring caches identical contexts across tests for speed).</p>
+
+      <h2 id="config">12-factor configuration</h2>
+      <p>The Twelve-Factor App (factor III) says: store config in the environment. The same image must run in
+        development, CI and production with only environment variables changing - and secrets never live in code or
+        images. Both tracks read the <em>same</em> <code>BOOTCAMP_*</code> variables, validate them at startup, and
+        fail fast on bad values.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/core/config.py (abridged)
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="BOOTCAMP_", env_file=".env", extra="ignore")
+    ...
+    llm_provider: Literal["fake", "openai"] = "fake"
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_api_key: SecretStr = SecretStr("not-set")
+    llm_model: str = "llama3.2"
+    llm_timeout_seconds: float = Field(default=60.0, gt=0)
+
+    # Batch chat: concurrency limit and retry policy.
+    batch_max_concurrency: int = Field(default=4, ge=1, le=64)
+    retry_max_attempts: int = Field(default=3, ge=1, le=10)
+    ...
+
+
+@lru_cache
+def get_settings() -&gt; Settings:
+    return Settings()</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// config/BootcampProperties.java (abridged)
+@Validated
+@ConfigurationProperties(prefix = "bootcamp")
+public record BootcampProperties(
+        @DefaultValue @Valid Llm llm,
+        @DefaultValue @Valid Batch batch,
+        @DefaultValue @Valid Retry retry) {
+
+    public enum Provider { FAKE, OPENAI }
+
+    public record Llm(@DefaultValue("fake") Provider provider, @DefaultValue("llama3.2") @NotBlank String model) {
+    }
+
+    public record Batch(@DefaultValue("4") @Min(1) @Max(64) int maxConcurrency) {
+    }
+    ...
+}
+
+# src/main/resources/application.yml (excerpt)
+bootcamp:
+  llm:
+    provider: ${BOOTCAMP_LLM_PROVIDER:fake}
+    model: ${BOOTCAMP_LLM_MODEL:llama3.2}
+  batch:
+    max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}</code></pre></div>
+      </div>
+      <div class="callout warning">
+        <strong>Read configuration at the edge, not in the domain</strong>
+        <p>Domain services never call <code>get_settings()</code> or read <code>BootcampProperties</code>. They
+          receive plain values (<code>max_concurrency</code>, a <code>RetryPolicy</code>) from the composition root.
+          A service that reads global configuration is hidden-coupled to the environment and much harder to test.</p>
+      </div>
+
+      <h2 id="logging">Structured logging and correlation IDs</h2>
+      <p>Logs are an event stream (factor XI) written to stdout, one JSON object per line, so a platform can index
+        every field. A <strong>correlation ID</strong> ties all log lines of one request together - and, when clients
+        send <code>X-Request-ID</code>, ties them to the caller's logs too. Both tracks accept a valid incoming ID
+        (<code>[A-Za-z0-9._-]{1,128}</code>, to prevent log injection) or generate one, and echo it in the response
+        header.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/core/logging.py (abridged)
+request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line, so log platforms can index every field."""
+
+    def format(self, record: logging.LogRecord) -&gt; str:
+        payload: dict[str, str] = {
+            "timestamp": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+            "request_id": request_id_var.get(),
+        }
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        return json.dumps(payload)</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// api/filter/RequestIdFilter.java (abridged)
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class RequestIdFilter extends OncePerRequestFilter {
+
+    public static final String HEADER = "X-Request-ID";
+    public static final String MDC_KEY = "requestId";
+    private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String incoming = request.getHeader(HEADER);
+        String requestId = incoming != null &amp;&amp; VALID.matcher(incoming).matches()
+                ? incoming
+                : UUID.randomUUID().toString().replace("-", "");
+        MDC.put(MDC_KEY, requestId);
+        response.setHeader(HEADER, requestId);
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            MDC.remove(MDC_KEY);
+        }
+    }
+}
+
+# application.yml (excerpt) - Spring Boot's built-in structured logging
+logging:
+  structured:
+    format:
+      console: ecs           # one JSON object per log line (Elastic Common Schema)</code></pre></div>
+      </div>
+      <div class="track-python"><p>A <code>ContextVar</code> is the async-safe equivalent of a thread-local: each
+        asyncio task sees its own value, so concurrent requests on one event loop do not overwrite each other's IDs.
+        The pure-ASGI <code>RequestIdMiddleware</code> sets it at the start of every request.</p></div>
+      <div class="track-java"><p>The SLF4J <strong>MDC</strong> (mapped diagnostic context) is thread-local, which
+        works with one (virtual) thread per request; the <code>finally</code> block clears it so a pooled thread never
+        leaks an ID into the next request. Work handed to another executor does not inherit the MDC automatically.</p></div>
+
+      <h2 id="errors">Error mapping at the edge</h2>
+      <p>The domain raises meaningful exceptions; only the HTTP layer knows about status codes. Both tracks translate
+        exceptions to the same RFC 9457 <code>application/problem+json</code> responses, so clients (and the shared BDD
+        features) see identical behaviour.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Domain exception (Python / Java)</th><th>Status</th><th>Meaning for the client</th></tr></thead>
+          <tbody>
+            <tr><td>request validation failure (Pydantic <code>RequestValidationError</code> / Bean Validation)</td><td>422</td><td>Fix the request; an <code>errors</code> list names the fields.</td></tr>
+            <tr><td><code>DomainValidationError</code> / <code>DomainValidationException</code></td><td>422</td><td>Well-formed but semantically invalid (e.g. vectors of different dimensions).</td></tr>
+            <tr><td><code>TransientLlmError</code>, <code>RetryExhaustedError</code> / <code>TransientLlmException</code>, <code>RetryExhaustedException</code></td><td>503</td><td>Provider temporarily unavailable; retrying later may succeed.</td></tr>
+            <tr><td><code>LlmError</code> / <code>LlmException</code></td><td>502</td><td>The upstream provider failed in a way retrying will not fix (bad key, bad model).</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/api/errors.py (abridged)
+def register_exception_handlers(app: FastAPI) -&gt; None:
+    ...
+    @app.exception_handler(DomainValidationError)
+    async def on_domain_validation(request: Request, exc: DomainValidationError) -&gt; JSONResponse:
+        return problem(request, 422, "Invalid request", str(exc))
+
+    async def on_unavailable(request: Request, exc: Exception) -&gt; JSONResponse:
+        logger.warning("LLM provider unavailable: %s", exc)
+        return problem(request, 503, "LLM provider unavailable", str(exc))
+
+    # Starlette picks the handler for the most specific class in the exception's MRO,
+    # so these win over the generic LlmError handler below.
+    app.add_exception_handler(TransientLlmError, on_unavailable)
+    app.add_exception_handler(RetryExhaustedError, on_unavailable)
+
+    @app.exception_handler(LlmError)
+    async def on_llm_error(request: Request, exc: LlmError) -&gt; JSONResponse:
+        logger.error("LLM provider error: %s", exc)
+        return problem(request, 502, "LLM provider error", str(exc))</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// api/error/ApiExceptionHandler.java (abridged)
+/**
+ * Maps exceptions to RFC 9457 {@code application/problem+json} responses.
+ *
+ * &lt;p&gt;Invalid requests return 422 (not Spring's default 400) so that both tracks honour
+ * the same shared API contract.
+ */
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+    ...
+    @ExceptionHandler(DomainValidationException.class)
+    ResponseEntity&lt;Object&gt; onDomainValidation(DomainValidationException ex, WebRequest request) {
+        return problem(UNPROCESSABLE, INVALID, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler({TransientLlmException.class, RetryExhaustedException.class})
+    ResponseEntity&lt;Object&gt; onProviderUnavailable(LlmException ex, WebRequest request) {
+        log.warn("LLM provider unavailable: {}", ex.getMessage());
+        return problem(HttpStatusCode.valueOf(503), "LLM provider unavailable", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(LlmException.class)
+    ResponseEntity&lt;Object&gt; onProviderError(LlmException ex, WebRequest request) {
+        log.error("LLM provider error: {}", ex.getMessage());
+        return problem(HttpStatusCode.valueOf(502), "LLM provider error", ex.getMessage(), request);
+    }
+}</code></pre></div>
+      </div>
+      <p>In both frameworks the most specific matching handler wins, so the subclasses
+        (<code>TransientLlmError</code> extends <code>LlmError</code>) map to 503 while every other provider error falls
+        through to 502. Spring would answer validation failures with 400 by default; the overrides of
+        <code>handleMethodArgumentNotValid</code> and friends exist only to honour the shared contract.</p>
+
+      <h2 id="dtos">DTOs are not domain models</h2>
+      <p>HTTP request and response bodies (<strong>DTOs</strong>, data transfer objects) belong to the API layer: they
+        carry validation rules, wire names (<code>max_concurrency</code>) and serialization concerns. Domain models are
+        immutable value objects with no framework annotations. Small mapping functions at the boundary translate
+        between them, so the wire format can evolve (versioning, renamed fields) without touching the domain.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code># src/bootcamp/api/schemas.py (abridged)
+class BatchItem(BaseModel):
+    index: int
+    status: Literal["ok", "failed"]
+    reply: str | None
+    attempts: int
+    error: str | None
+
+    @classmethod
+    def from_domain(cls, result: BatchItemResult) -&gt; "BatchItem":
+        return cls(
+            index=result.index,
+            status=result.status.value,
+            reply=result.reply,
+            attempts=result.attempts,
+            error=result.error,
+        )</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code>// api/dto/ChatDtos.java (abridged)
+public record BatchChatRequest(
+        @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+        @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
+}
+
+public record BatchItem(int index, String status, String reply, int attempts, String error) {
+    public static BatchItem from(BatchItemResult result) {
+        return new BatchItem(result.index(), result.status().wireValue(), result.reply(),
+                result.attempts(), result.error());
+    }
+}</code></pre></div>
+      </div>
+
+      <h2 id="solid">SOLID, briefly</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Principle</th><th>Where you see it in Module 0</th></tr></thead>
+          <tbody>
+            <tr><td><strong>S</strong>ingle responsibility</td><td><code>Retrier</code> / <code>retry_async</code> only retries; <code>BatchChatService</code> only fans out; error handlers only map.</td></tr>
+            <tr><td><strong>O</strong>pen/closed</td><td>Adding a new provider means a new adapter plus one wiring line - no existing class changes.</td></tr>
+            <tr><td><strong>L</strong>iskov substitution</td><td><code>FakeLlmClient</code> and the real adapters are interchangeable behind <code>LlmClient</code>; the shared BDD suite runs against either.</td></tr>
+            <tr><td><strong>I</strong>nterface segregation</td><td><code>LlmClient</code> exposes only the five (Python) or four (Java) operations the domain needs, not the vendor SDK's surface.</td></tr>
+            <tr><td><strong>D</strong>ependency inversion</td><td>The domain owns the port; adapters depend on it.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="tradeoffs">Trade-offs: when is this overkill?</h2>
+      <ul>
+        <li><strong>Cost:</strong> more files, an indirection to follow, and mapping code between DTOs and domain models.</li>
+        <li><strong>Worth it when</strong> the service will live for months, has more than one external dependency that may be swapped (LLMs, vector stores, rerankers), or needs fast tests without networks - all true for every lab in this course.</li>
+        <li><strong>Overkill for</strong> a one-off script, a notebook exploration, or a thin proxy with no logic of its own. Even then, keep one habit: never import a vendor SDK from more than one file.</li>
+        <li><strong>Do not over-abstract.</strong> Add a port when there is a real second implementation (a fake counts) or a real boundary - not for every class. NumPy is used directly in the domain because it is a stable library, not an external system.</li>
+      </ul>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>State the dependency rule. Which direction does <code>infrastructure/llm/openai_compatible.py</code> depend on?</summary>
+          <p>Source dependencies point only inward, toward the domain. The adapter imports the domain (its models, errors and the port it satisfies); the domain never imports the adapter.</p></details>
+        <details><summary>Where is the decision "use the fake or the real LLM" made in each track?</summary>
+          <p>Python: <code>build_llm_client</code> in <code>container.py</code>, from <code>settings.llm_provider</code>. Java: <code>LlmConfiguration</code>, via two mutually exclusive <code>@ConditionalOnProperty</code> beans on <code>bootcamp.llm.provider</code>.</p></details>
+        <details><summary>Why do the Java domain classes carry no <code>@Service</code> annotation?</summary>
+          <p>To keep the domain free of framework imports, so it compiles and is unit-tested as a plain library; they are wired explicitly in <code>ServiceConfiguration</code>.</p></details>
+        <details><summary>How does a Python API test inject a scripted fake LLM without patching anything?</summary>
+          <p>It calls <code>create_app(settings, llm)</code>; the lifespan passes <code>llm</code> to <code>build_container</code>, which uses it instead of building one from settings.</p></details>
+        <details><summary>Why is <code>request_id_var</code> a <code>ContextVar</code> rather than a module-level global?</summary>
+          <p>Many requests run concurrently on one event loop; a <code>ContextVar</code> gives each asyncio task its own value, while a global would be overwritten by whichever request ran last.</p></details>
+        <details><summary>A provider returns HTTP 429 and retries are exhausted. What status does our API return, and why not 500?</summary>
+          <p>503 via <code>RetryExhaustedError</code> / <code>RetryExhaustedException</code>: the dependency is temporarily unavailable and the client may retry later. 500 would claim a bug in our service.</p></details>
+        <details><summary>Why have separate DTOs instead of serializing domain models directly?</summary>
+          <p>DTOs own wire concerns - validation, field names like <code>max_concurrency</code>, versioning - so the HTTP contract and the domain can change independently.</p></details>
+        <details><summary>Give one situation where hexagonal architecture is overkill.</summary>
+          <p>A throwaway script or exploration notebook with a single external call and no long-term maintenance; the indirection costs more than it saves.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Cockburn, A. (2005). <em>Hexagonal Architecture</em> (Ports and Adapters). <a href="https://alistair.cockburn.us/hexagonal-architecture/">alistair.cockburn.us/hexagonal-architecture</a></li>
+        <li>Martin, R. C. (2017). <em>Clean Architecture: A Craftsman's Guide to Software Structure and Design</em>. Prentice Hall.</li>
+        <li>Evans, E. (2003). <em>Domain-Driven Design: Tackling Complexity in the Heart of Software</em>. Addison-Wesley.</li>
+        <li>Fowler, M. (2004). <em>Inversion of Control Containers and the Dependency Injection pattern</em>. <a href="https://martinfowler.com/articles/injection.html">martinfowler.com/articles/injection.html</a></li>
+        <li>Seemann, M. and van Deursen, S. (2019). <em>Dependency Injection Principles, Practices, and Patterns</em>. Manning.</li>
+        <li>Wiggins, A. <em>The Twelve-Factor App</em>. <a href="https://12factor.net/">12factor.net</a></li>
+        <li>RFC 9457: <em>Problem Details for HTTP APIs</em>. <a href="https://www.rfc-editor.org/rfc/rfc9457">rfc-editor.org/rfc/rfc9457</a></li>
+        <li>FastAPI documentation - dependencies and lifespan events: <a href="https://fastapi.tiangolo.com/">fastapi.tiangolo.com</a></li>
+        <li>Spring Boot reference - externalized configuration and structured logging: <a href="https://docs.spring.io/spring-boot/">docs.spring.io/spring-boot</a></li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="08-numerics-tensors.html"><small>Previous chapter</small>8. Numerics &amp; tensors</a>
+        <a class="next" href="10-testing-bdd.html"><small>Next chapter</small>10. Testing &amp; BDD</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

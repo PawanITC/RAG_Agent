@@ -1,0 +1,60 @@
+# Module 0 - run both tracks side by side:
+#   docker compose up --build --wait        # Python on :8000, Java on :8080
+#   docker compose --profile local-llm up   # also start Ollama for a real local model
+#
+# Every setting is a BOOTCAMP_* environment variable, identical for both services.
+# Put secrets (e.g. BOOTCAMP_LLM_API_KEY) in a local .env file - never commit it.
+
+x-bootcamp-env: &bootcamp-env
+  BOOTCAMP_LLM_PROVIDER: ${BOOTCAMP_LLM_PROVIDER:-fake}
+  BOOTCAMP_LLM_BASE_URL: ${BOOTCAMP_LLM_BASE_URL:-http://ollama:11434/v1}
+  BOOTCAMP_LLM_MODEL: ${BOOTCAMP_LLM_MODEL:-llama3.2}
+  BOOTCAMP_LLM_API_KEY: ${BOOTCAMP_LLM_API_KEY:-not-set}
+  BOOTCAMP_BATCH_MAX_CONCURRENCY: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:-4}
+  BOOTCAMP_RETRY_MAX_ATTEMPTS: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:-3}
+  BOOTCAMP_LOG_LEVEL: ${BOOTCAMP_LOG_LEVEL:-INFO}
+
+services:
+  bootcamp-python:
+    build: ./python
+    image: bootcamp-python:local
+    environment: *bootcamp-env
+    ports: ["8000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  bootcamp-java:
+    build: ./java
+    image: bootcamp-java:local
+    environment: *bootcamp-env
+    ports: ["8080:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  # Optional: a real open-weight model served locally (OpenAI-compatible API on :11434/v1).
+  # After it starts:  docker compose exec ollama ollama pull llama3.2
+  # Then restart the services with BOOTCAMP_LLM_PROVIDER=openai.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    ports: ["11434:11434"]
+    volumes: ["ollama-models:/root/.ollama"]
+
+volumes:
+  ollama-models:

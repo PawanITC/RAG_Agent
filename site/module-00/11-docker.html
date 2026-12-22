@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>11. Docker &amp; containers · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Container theory (namespaces, cgroups, layered images, OCI) and a walk-through of the multi-stage Dockerfiles and Docker Compose setup for the Python and Java bootcamp services.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html" aria-current="page">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / 11</p>
+      <h1>11. Docker &amp; containers</h1>
+      <p class="lead">"Works on my machine" is not a deployment strategy. A container image packages a service with exactly
+        the runtime, libraries and configuration it needs, so the artifact you test in CI is bit-for-bit the artifact you run in
+        production. This chapter explains what a container really is at the kernel level, then dissects the two multi-stage
+        Dockerfiles and the Compose file of Module 0.</p>
+      <div class="meta">
+        <span class="badge">≈ 75 minutes</span>
+        <span class="badge">Docker Engine · Compose v2 · BuildKit</span>
+        <span class="badge python">python:3.12-slim · uv</span>
+        <span class="badge java">eclipse-temurin:21 · layered jars</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Explain how namespaces, cgroups and union filesystems combine into a container, and how that differs from a VM.</li>
+          <li>Describe the OCI image and runtime specifications and the difference between tags and digests.</li>
+          <li>Write multi-stage Dockerfiles that maximise layer-cache reuse and minimise the runtime image.</li>
+          <li>Harden containers: non-root user, read-only filesystem, no new privileges, no baked-in secrets.</li>
+          <li>Reason about image size trade-offs for Python and JVM services.</li>
+          <li>Run a multi-service system with Docker Compose, health checks and service DNS.</li>
+        </ul>
+      </section>
+
+      <h2 id="vm-vs-container">Virtual machines vs containers</h2>
+      <p>A <strong>virtual machine</strong> virtualises hardware: a hypervisor presents virtual CPUs, memory and devices to a complete
+        guest operating system with its own kernel. A <strong>container</strong> virtualises the <em>operating system</em>: it is an ordinary
+        Linux process (or process tree) that the host kernel isolates and constrains. There is no guest kernel.</p>
+      <div class="diagram" role="img" aria-label="VM versus container stack">  Virtual machines                      Containers
+ +---------+ +---------+            +---------+ +---------+
+ |  app A  | |  app B  |            |  app A  | |  app B  |
+ |  libs   | |  libs   |            |  libs   | |  libs   |   &lt;- image layers
+ | guest OS| | guest OS|            +---------+ +---------+
+ +---------+ +---------+            |   container runtime   |   (runc via containerd)
+ |      hypervisor       |          |      host kernel      |   namespaces + cgroups
+ |       host OS / HW    |          |       hardware        |
+ +-----------------------+          +-----------------------+
+ strong isolation, GBs, seconds     shared kernel, MBs, milliseconds</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>VM</th><th>Container</th></tr></thead>
+          <tbody>
+            <tr><td>Isolation boundary</td><td>Hypervisor (hardware virtualisation)</td><td>Kernel features (namespaces, cgroups, seccomp, capabilities)</td></tr>
+            <tr><td>Start-up</td><td>Seconds to minutes (boot an OS)</td><td>Milliseconds (start a process)</td></tr>
+            <tr><td>Size</td><td>Gigabytes</td><td>Megabytes to hundreds of MB</td></tr>
+            <tr><td>Kernel</td><td>Any guest kernel</td><td>Must share the host kernel (Linux containers need a Linux kernel)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout tip">
+        <strong>On Windows and macOS</strong>
+        <p>Docker Desktop runs a small Linux VM (WSL 2 on Windows) and your Linux containers run inside it. That is why
+          <code>docker info</code> reports <code>OSType: linux</code> even on a Windows laptop.</p>
+      </div>
+
+      <h2 id="kernel">The kernel primitives</h2>
+      <h3 id="namespaces">Namespaces: what a process can see</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Namespace</th><th>Isolates</th><th>Effect inside the container</th></tr></thead>
+          <tbody>
+            <tr><td><code>pid</code></td><td>Process IDs</td><td>Your entrypoint is PID 1 and cannot see host processes</td></tr>
+            <tr><td><code>net</code></td><td>Network interfaces, routes, ports</td><td>Own <code>localhost</code>; port 8000 inside is unrelated to the host until published</td></tr>
+            <tr><td><code>mnt</code></td><td>Mount points</td><td>The image's filesystem appears as <code>/</code></td></tr>
+            <tr><td><code>uts</code></td><td>Hostname and domain name</td><td>Container has its own hostname</td></tr>
+            <tr><td><code>ipc</code></td><td>System V IPC, POSIX message queues</td><td>No shared memory with host processes</td></tr>
+            <tr><td><code>user</code></td><td>User and group IDs</td><td>UID 0 inside can map to an unprivileged UID outside (rootless mode)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="cgroups">Control groups: what a process can use</h3>
+      <p><strong>cgroups</strong> (v2 on modern distributions) limit and account for CPU, memory, I/O and number of processes. When you run
+        <code>docker run --memory 512m</code>, the kernel enforces it; exceeding the limit triggers the OOM killer for that cgroup.
+        This is why the Java image sets <code>-XX:MaxRAMPercentage=75</code>: the JVM reads the cgroup memory limit and sizes its heap
+        to 75% of the <em>container's</em> memory, not the host's, leaving headroom for metaspace, thread stacks and native buffers.</p>
+      <h3 id="layers">Union filesystems and image layers</h3>
+      <p>An image is a stack of read-only <strong>layers</strong>, each a tarball of filesystem changes produced by one Dockerfile
+        instruction. At run time, an <strong>overlay filesystem</strong> (overlayfs) merges them and adds a thin writable layer on top.
+        Deleting a file in a later layer only hides it - the bytes still ship in the earlier layer. Two consequences drive every
+        Dockerfile decision below:</p>
+      <ol>
+        <li><strong>Caching:</strong> a layer is rebuilt only if its instruction or inputs change, and then every layer after it is rebuilt.
+          Put rarely-changing steps (dependencies) before frequently-changing ones (source code).</li>
+        <li><strong>Size and secrets:</strong> anything written in any layer is in the image forever. Never <code>COPY</code> a secret "temporarily".</li>
+      </ol>
+
+      <h2 id="oci">OCI images, registries, tags and digests</h2>
+      <p>The Open Container Initiative standardises the <strong>image format</strong> (a manifest listing layer digests plus a config with
+        entrypoint, env and user) and the <strong>runtime</strong> (how to run an unpacked bundle; <code>runc</code> is the reference). That
+        is why images built by Docker run on Kubernetes, Podman, AWS Fargate or Cloud Run.</p>
+      <ul>
+        <li>An <strong>image</strong> is the immutable template; a <strong>container</strong> is a running (or stopped) instance with its own writable layer.</li>
+        <li>A <strong>registry</strong> (Docker Hub, GitHub Container Registry, Amazon ECR) stores images under repository names.</li>
+        <li>A <strong>tag</strong> (<code>:latest</code>, <code>:3.12-slim</code>) is a mutable pointer. A <strong>digest</strong>
+          (<code>@sha256:...</code>) is the content hash of the manifest and never changes. Production deployments should pin digests
+          (or immutable tags such as the git SHA, see <a href="12-cicd-deploy.html">chapter 12</a>).</li>
+      </ul>
+
+      <h2 id="instructions">Dockerfile instructions you need</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Instruction</th><th>Purpose</th><th>Creates a layer?</th></tr></thead>
+          <tbody>
+            <tr><td><code>FROM image AS name</code></td><td>Start a (named) build stage from a base image</td><td>-</td></tr>
+            <tr><td><code>ARG</code></td><td>Build-time variable (e.g. <code>PYTHON_VERSION</code>)</td><td>No</td></tr>
+            <tr><td><code>ENV</code></td><td>Environment variable in the image</td><td>Metadata</td></tr>
+            <tr><td><code>WORKDIR</code></td><td>Set the working directory</td><td>Metadata</td></tr>
+            <tr><td><code>COPY</code> / <code>COPY --from=stage</code></td><td>Copy files from the build context or another stage</td><td>Yes</td></tr>
+            <tr><td><code>RUN</code></td><td>Execute a command at build time</td><td>Yes</td></tr>
+            <tr><td><code>RUN --mount=type=cache,target=...</code></td><td>BuildKit cache mount: persisted between builds, never in the image</td><td>Yes (without the cache contents)</td></tr>
+            <tr><td><code>USER</code></td><td>Run subsequent steps and the container as this user</td><td>Metadata</td></tr>
+            <tr><td><code>EXPOSE</code></td><td>Document the listening port (does not publish it)</td><td>Metadata</td></tr>
+            <tr><td><code>HEALTHCHECK</code></td><td>Command the engine runs to decide healthy/unhealthy</td><td>Metadata</td></tr>
+            <tr><td><code>CMD</code> / <code>ENTRYPOINT</code></td><td>Default process (exec form <code>["..."]</code> so it is PID 1 and receives signals)</td><td>Metadata</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="multi-stage">Multi-stage builds, line by line</h2>
+      <p>A multi-stage build uses a heavy <em>builder</em> stage (compilers, package managers, caches) and copies only the result into a
+        lean <em>runtime</em> stage. The runtime image contains no build tools, so it is smaller and has less attack surface.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/Dockerfile (comments abridged)</span>
+ARG PYTHON_VERSION=3.12
+
+FROM python:${PYTHON_VERSION}-slim AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+WORKDIR /build
+
+<span class="c"># Dependencies first: this layer is cached until pyproject.toml or uv.lock change.</span>
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project
+
+<span class="c"># Then the application itself (installed non-editable, so /build is not needed at runtime).</span>
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable
+
+FROM python:${PYTHON_VERSION}-slim AS runtime
+RUN groupadd --system --gid 10001 app \
+ &amp;&amp; useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+CMD ["uvicorn", "bootcamp.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c"># java/Dockerfile (comments abridged)</span>
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+
+<span class="c"># Dependencies first: cached until pom.xml changes.</span>
+COPY pom.xml .
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline
+
+COPY src ./src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
+ &amp;&amp; java -Djarmode=tools -jar target/bootcamp-java.jar extract --layers --launcher --destination target/extracted
+
+FROM eclipse-temurin:21-jre AS runtime
+RUN apt-get update \
+ &amp;&amp; apt-get install -y --no-install-recommends curl \
+ &amp;&amp; rm -rf /var/lib/apt/lists/* \
+ &amp;&amp; groupadd --system --gid 10001 app \
+ &amp;&amp; useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+<span class="c"># Least-frequently-changing layers first, so a code change only rebuilds the last layer.</span>
+COPY --from=build /build/target/extracted/dependencies/ ./
+COPY --from=build /build/target/extracted/spring-boot-loader/ ./
+COPY --from=build /build/target/extracted/snapshot-dependencies/ ./
+COPY --from=build /build/target/extracted/application/ ./
+USER app
+EXPOSE 8080
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
+  CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]
+ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]</code></pre></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card track-python">
+          <h3>Python: design decisions</h3>
+          <ul>
+            <li><strong>uv from a pinned image</strong> (<code>ghcr.io/astral-sh/uv:0.14.0</code>): a single static binary, copied in, no <code>pip install uv</code>.</li>
+            <li><strong><code>--locked</code></strong> fails the build if <code>uv.lock</code> is out of date with <code>pyproject.toml</code> - reproducible dependency sets.</li>
+            <li><strong>Two <code>uv sync</code> calls</strong>: the first (<code>--no-install-project</code>) installs only dependencies and is cached; editing <code>src/</code> re-runs only the second.</li>
+            <li><strong><code>UV_PROJECT_ENVIRONMENT=/opt/venv</code></strong> plus <code>--no-editable</code>: the app is installed <em>into</em> the venv, so copying <code>/opt/venv</code> is enough.</li>
+            <li><strong>Same base image in both stages</strong> so the venv's interpreter symlinks stay valid.</li>
+            <li><strong>Health check in Python</strong>: the slim image has no curl; <code>urllib</code> avoids adding a package.</li>
+          </ul>
+        </div>
+        <div class="card track-java">
+          <h3>Java: design decisions</h3>
+          <ul>
+            <li><strong><code>dependency:go-offline</code></strong> after copying only <code>pom.xml</code>: the Maven download layer is cached until dependencies change.</li>
+            <li><strong>Tests are skipped in the image build</strong> (<code>-DskipTests</code>) because CI already ran <code>mvn verify</code>; build once, test once.</li>
+            <li><strong>Layered extraction</strong> (<code>-Djarmode=tools ... extract --layers --launcher</code>) splits the fat jar into dependencies, loader, snapshot dependencies and application classes.</li>
+            <li><strong>JRE, not JDK</strong>, at runtime: no compiler or Maven in production.</li>
+            <li><strong><code>JarLauncher</code></strong> starts the app from the exploded layers.</li>
+            <li><strong>curl is installed</strong> for the health check - a deliberate, small cost (see size discussion).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="cache">Layer caching strategy</h3>
+      <div class="diagram" role="img" aria-label="Layer cache order">  changes rarely                                         changes often
+  base image -&gt; OS packages -&gt; dependency manifest -&gt; dependencies -&gt; source -&gt; app layer
+                                (pyproject+uv.lock /     (uv sync /      (src/)
+                                 pom.xml)                 go-offline)
+  An edit to src/ invalidates only the last two steps; dependencies are reused from cache.</div>
+      <p>BuildKit <strong>cache mounts</strong> (<code>--mount=type=cache,target=/root/.cache/uv</code> or <code>/root/.m2</code>) go one step further:
+        even when the dependency layer must be rebuilt, packages already downloaded are reused, and the cache itself never enters the
+        image. The <code># syntax=docker/dockerfile:1.7</code> line at the top of both files enables these BuildKit features.</p>
+
+      <h2 id="security">Security hardening</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Control</th><th>Where</th><th>Threat it reduces</th></tr></thead>
+          <tbody>
+            <tr><td>Non-root user (uid/gid 10001, no shell, no home)</td><td>Both Dockerfiles (<code>USER app</code>)</td><td>A compromised process cannot write system files or bind privileged ports</td></tr>
+            <tr><td>Read-only root filesystem + <code>tmpfs: [/tmp]</code></td><td><code>compose.yaml</code></td><td>Attackers cannot drop binaries or modify code; only <code>/tmp</code> (in memory) is writable</td></tr>
+            <tr><td><code>no-new-privileges:true</code></td><td><code>compose.yaml</code></td><td>Blocks privilege escalation through setuid binaries</td></tr>
+            <tr><td>No secrets in images</td><td>Secrets come from env vars / <code>.env</code> at run time</td><td>Images are often shared and cached; layers are forever</td></tr>
+            <tr><td><code>.dockerignore</code></td><td><code>python/.dockerignore</code>, <code>java/.dockerignore</code></td><td>Keeps <code>.venv</code>, <code>target</code>, <code>.env</code>, tests and caches out of the build context</td></tr>
+            <tr><td>Minimal runtime stage</td><td>Multi-stage builds</td><td>Fewer packages, fewer CVEs</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>We verified the user at run time:</p>
+      <pre><code>$ docker compose exec bootcamp-python id
+uid=10001(app) gid=10001(app) groups=10001(app)
+$ docker compose exec bootcamp-java id
+uid=10001(app) gid=10001(app) groups=10001(app)</code></pre>
+      <div class="callout warning">
+        <strong>PID 1 and signals</strong>
+        <p>Use the exec form (<code>CMD ["uvicorn", ...]</code>, <code>ENTRYPOINT ["java", ...]</code>). The shell form wraps the process in
+          <code>/bin/sh -c</code>, which does not forward <code>SIGTERM</code>; the orchestrator then waits for its timeout and kills the
+          process without a graceful shutdown (Spring's <code>server.shutdown: graceful</code> never runs).</p>
+      </div>
+
+      <h2 id="healthcheck">Health checks</h2>
+      <p>A <code>HEALTHCHECK</code> lets the engine distinguish "process running" from "service able to serve". Both services expose
+        <code>GET /health</code> per the shared contract. Key parameters: <code>interval</code> (how often), <code>timeout</code>,
+        <code>retries</code> (failures before <em>unhealthy</em>) and <code>start-period</code> (grace time during start-up; the JVM gets 30 s
+        versus 10 s for Python). <code>docker compose up --wait</code> blocks until every service is <em>healthy</em>, which is what makes the
+        CI acceptance job deterministic.</p>
+      <div class="callout theory">
+        <strong>Liveness vs readiness</strong>
+        <p><em>Liveness</em> asks "should this process be restarted?"; <em>readiness</em> asks "should traffic be routed here now?". Docker has a
+          single health state; Kubernetes separates them. The Java service already exposes <code>/health/liveness</code> and
+          <code>/health/readiness</code> through Actuator probes - see <a href="12-cicd-deploy.html">chapter 12</a>.</p>
+      </div>
+
+      <h2 id="size">Image size: measured, explained, improvable</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Image</th><th>Size (as built)</th><th>Main contributors</th></tr></thead>
+          <tbody>
+            <tr><td><code>bootcamp-python:local</code></td><td>328 MB</td><td>Debian slim base + CPython (~120 MB), NumPy wheels with bundled OpenBLAS, uvicorn extras</td></tr>
+            <tr><td><code>bootcamp-java:local</code></td><td>724 MB</td><td>Ubuntu base + full JRE, curl and its libraries, Spring Boot + Spring AI + OpenAI SDK + Kotlin runtime dependencies</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Size matters for pull time (cold starts, autoscaling), registry cost and attack surface. Options to shrink, each with a trade-off:</p>
+      <ul>
+        <li><strong>jlink custom runtime</strong> (Java): build a JRE containing only the modules the app uses (found with <code>jdeps</code>); often halves the runtime.</li>
+        <li><strong>Distroless base images</strong>: no shell or package manager; excellent attack-surface reduction but harder debugging, and the health check must not rely on curl.</li>
+        <li><strong>Alpine (musl libc)</strong>: tiny, but many Python wheels (NumPy) are built for glibc and may need compiling; subtle DNS and performance differences.</li>
+        <li><strong>GraalVM native image</strong> (Spring Boot supports it): tens of MB and millisecond start-up, at the cost of long builds and reflection configuration.</li>
+      </ul>
+      <p>These are deliberately left for <strong>Lab 21 (production hardening)</strong>; in Module 0 clarity beats optimisation. Exercise 7 in
+        <a href="13-lab-exercises.html">chapter 13</a> lets you try one.</p>
+
+      <h2 id="compose">Docker Compose: the whole system in one file</h2>
+      <p>Compose describes multiple services, their configuration and how they connect. Ours runs both tracks side by side, with an
+        optional local LLM.</p>
+      <pre><code><span class="c"># modules/00-bootcamp/compose.yaml (abridged)</span>
+x-bootcamp-env: &amp;bootcamp-env
+  BOOTCAMP_LLM_PROVIDER: ${BOOTCAMP_LLM_PROVIDER:-fake}
+  BOOTCAMP_LLM_BASE_URL: ${BOOTCAMP_LLM_BASE_URL:-http://ollama:11434/v1}
+  BOOTCAMP_LLM_MODEL: ${BOOTCAMP_LLM_MODEL:-llama3.2}
+  BOOTCAMP_LLM_API_KEY: ${BOOTCAMP_LLM_API_KEY:-not-set}
+  BOOTCAMP_BATCH_MAX_CONCURRENCY: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:-4}
+  BOOTCAMP_RETRY_MAX_ATTEMPTS: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:-3}
+  BOOTCAMP_LOG_LEVEL: ${BOOTCAMP_LOG_LEVEL:-INFO}
+
+services:
+  bootcamp-python:
+    build: ./python
+    image: bootcamp-python:local
+    environment: *bootcamp-env
+    ports: ["8000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "..."]
+      interval: 5s
+      retries: 10
+
+  bootcamp-java:
+    build: ./java
+    image: bootcamp-java:local
+    environment: *bootcamp-env
+    ports: ["8080:8080"]
+    # ... same hardening, curl health check, start_period: 20s
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    ports: ["11434:11434"]
+    volumes: ["ollama-models:/root/.ollama"]
+
+volumes:
+  ollama-models:</code></pre>
+      <ul>
+        <li><strong>YAML anchor <code>&amp;bootcamp-env</code> / alias <code>*bootcamp-env</code></strong>: one environment block shared by both services -
+          configuration parity is enforced by construction. The <code>x-</code> prefix tells Compose to ignore the top-level key.</li>
+        <li><strong><code>${VAR:-default}</code></strong> interpolation reads your shell or a <code>.env</code> file next to <code>compose.yaml</code>; put
+          <code>BOOTCAMP_LLM_API_KEY</code> there and never commit it (it is git-ignored).</li>
+        <li><strong>Profiles</strong>: <code>ollama</code> starts only with <code>--profile local-llm</code>, so the default stack needs no GPU or model download.</li>
+        <li><strong>Named volume</strong> <code>ollama-models</code> keeps downloaded weights across restarts.</li>
+      </ul>
+      <h3 id="networking">Networking and service DNS</h3>
+      <p>Compose creates a private bridge network per project and registers each service name in an embedded DNS server. Inside the
+        network, the Python and Java services reach the model at <code>http://ollama:11434/v1</code>; <code>localhost</code> inside a container is the
+        container itself. <code>ports: ["8000:8000"]</code> publishes a container port on the host so <em>you</em> (and the CI test runners) can
+        call <code>http://localhost:8000</code>.</p>
+      <div class="diagram" role="img" aria-label="Compose network">   host: localhost:8000 ----+          +---- localhost:8080
+                            |          |
+   network 00-bootcamp_default (bridge, DNS: service names)
+        +-----------------+   +-----------------+   +----------------+
+        | bootcamp-python |   |  bootcamp-java  |   | ollama (opt.)  |
+        |     :8000       |   |     :8080       |   |    :11434      |
+        +--------+--------+   +--------+--------+   +-------+--------+
+                 +-------- http://ollama:11434/v1 ----------+</div>
+
+      <h2 id="cheatsheet">Command cheat sheet</h2>
+      <pre><code>docker compose up --build --wait          # build images, start, block until healthy
+docker compose ps                         # status and health
+docker compose logs -f bootcamp-java      # follow logs (JSON lines)
+docker compose exec bootcamp-python id    # run a command in a running container
+docker compose --profile local-llm up -d  # also start Ollama
+docker compose exec ollama ollama pull llama3.2
+docker compose down                       # stop and remove containers and network
+docker compose down -v                    # ... and named volumes (deletes models)
+
+docker build -t bootcamp-python:local python/     # build one image directly
+docker images | grep bootcamp                     # sizes
+docker history bootcamp-java:local                # layer-by-layer sizes
+docker inspect --format '{{.Config.User}}' bootcamp-java:local
+docker run --rm -p 8000:8000 --read-only --tmpfs /tmp bootcamp-python:local</code></pre>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Which kernel features make a process a "container", and which one enforces a memory limit?</summary>
+          <p>Namespaces (pid, net, mnt, uts, ipc, user) control what it can see; cgroups control what it can use - the memory controller of
+            cgroups enforces <code>--memory</code>. Capabilities and seccomp further restrict what it can do.</p></details>
+        <details><summary>Why does the Python Dockerfile run <code>uv sync</code> twice?</summary>
+          <p>The first run, after copying only <code>pyproject.toml</code> and <code>uv.lock</code>, installs dependencies into a cacheable layer. The
+            second, after copying <code>src/</code>, installs just the project. Code edits therefore reuse the expensive dependency layer.</p></details>
+        <details><summary>You add a secret with <code>COPY</code> and delete it with <code>RUN rm</code> in the next line. Is the image safe?</summary>
+          <p>No. Layers are additive; the secret remains in the layer created by <code>COPY</code> and can be extracted with <code>docker save</code>.
+            Pass secrets at run time (env vars, secret stores) or use BuildKit secret mounts for build-time needs.</p></details>
+        <details><summary>What is the difference between <code>bootcamp-java:local</code> and <code>bootcamp-java@sha256:...</code>?</summary>
+          <p>The tag is a mutable name that can be moved to another image; the digest identifies exactly one immutable manifest. Pin digests (or
+            unique tags like the git SHA) for reproducible deployments.</p></details>
+        <details><summary>Why does the Java image set <code>-XX:MaxRAMPercentage=75</code> rather than a fixed <code>-Xmx</code>?</summary>
+          <p>The JVM is container-aware and reads the cgroup memory limit; a percentage scales with whatever limit the orchestrator sets, leaving
+            25% for non-heap memory. A fixed <code>-Xmx</code> can exceed a smaller limit and get the container OOM-killed.</p></details>
+        <details><summary>Inside the <code>bootcamp-java</code> container, why would <code>http://localhost:11434</code> fail to reach Ollama?</summary>
+          <p>Each container has its own network namespace; <code>localhost</code> is the Java container itself. Use the service DNS name
+            <code>http://ollama:11434</code> on the Compose network.</p></details>
+        <details><summary>What does <code>docker compose up --wait</code> add over <code>up -d</code>, and why does CI need it?</summary>
+          <p>It waits until all services report <em>healthy</em> (or fails after the timeout). Without it, tests could start while the JVM is still
+            booting and fail for reasons unrelated to the code.</p></details>
+        <details><summary>Name two ways to shrink the 724 MB Java image and one cost of each.</summary>
+          <p>jlink custom runtime (must list required modules; a missing module fails at run time); distroless base (no shell for debugging,
+            need a non-curl health check); GraalVM native image (long builds, reflection hints); slimmer base without curl (health check must
+            use another mechanism).</p></details>
+      </section>
+
+      <h2 id="reading">Further reading</h2>
+      <ul>
+        <li>Docker documentation: Dockerfile reference, multi-stage builds, Compose - <a href="https://docs.docker.com/">docs.docker.com</a>.</li>
+        <li>Open Container Initiative specifications - <a href="https://opencontainers.org/">opencontainers.org</a>.</li>
+        <li>uv documentation, "Using uv in Docker" - <a href="https://docs.astral.sh/uv/">docs.astral.sh/uv</a>.</li>
+        <li>Spring Boot reference documentation, "Efficient Container Images" - <a href="https://docs.spring.io/spring-boot/">docs.spring.io/spring-boot</a>.</li>
+        <li>Linux man pages: <code>namespaces(7)</code>, <code>cgroups(7)</code> - <a href="https://man7.org/linux/man-pages/">man7.org</a>.</li>
+        <li>Liz Rice, <em>Container Security</em>, O'Reilly, 2020.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="10-testing-bdd.html"><small>Previous chapter</small>10. Testing &amp; BDD</a>
+        <a class="next" href="12-cicd-deploy.html"><small>Next chapter</small>12. CI/CD &amp; deployment</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

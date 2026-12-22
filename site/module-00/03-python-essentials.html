@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3. Modern Python essentials · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Modern, strictly typed Python for production AI services: type hints and mypy strict, PEP 695 generics, frozen dataclasses, StrEnum, Protocol ports, Pydantic v2, pydantic-settings, pattern matching, async generators, lifespan and uv packaging.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html" aria-current="page">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 3</p>
+      <h1>3. Modern Python essentials</h1>
+      <p class="lead">Research notebooks tolerate loose Python; production AI services do not. This chapter walks
+        through the language features that make the Python track of this course reliable - strict static typing,
+        immutable value objects, structural interfaces, validated I/O, typed configuration, async generators and
+        reproducible packaging - each shown in the real code of <code>modules/00-bootcamp/python</code>.</p>
+      <div class="meta">
+        <span class="badge">Reading ≈ 2 h</span>
+        <span class="badge python">Python ≥ 3.12</span>
+        <span class="badge python">Pydantic v2 · uv · ruff · mypy</span>
+        <span class="badge java">Java readers: compare with chapter 4</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Write fully annotated code that passes <code>mypy --strict</code>, including generic functions with PEP 695 syntax.</li>
+          <li>Model domain values with frozen, slotted dataclasses and <code>StrEnum</code>, and explain why immutability matters in concurrent code.</li>
+          <li>Define a port with <code>typing.Protocol</code> and explain structural vs nominal typing.</li>
+          <li>Validate untrusted input with Pydantic v2 <code>Annotated</code> constraints and validators; load configuration with pydantic-settings.</li>
+          <li>Use <code>match</code>, generators, async generators and async context managers (FastAPI lifespan) correctly.</li>
+          <li>Package a service with <code>pyproject.toml</code>, a <code>src</code> layout, dependency groups and a uv lockfile.</li>
+        </ul>
+      </section>
+
+      <div class="track-java">
+        <div class="callout tip">
+          <strong>Reading from the Java track?</strong>
+          <p>Every feature here has a Java counterpart in chapter <a href="04-java-essentials.html">4</a>: dataclasses
+            ↔ records, <code>Protocol</code> ↔ interfaces, <code>match</code> ↔ switch expressions, Pydantic ↔ Bean
+            Validation, pydantic-settings ↔ <code>@ConfigurationProperties</code>. Skim this chapter so you can read
+            the Python service in code reviews and cross-language BDD failures.</p>
+        </div>
+      </div>
+
+      <h2 id="layout">The project at a glance</h2>
+      <div class="diagram">python/
+├── pyproject.toml          metadata, dependencies, ruff / mypy / pytest / coverage config
+├── uv.lock                 exact, hashed versions of every transitive dependency
+├── Dockerfile, .dockerignore
+├── src/bootcamp/
+│   ├── main.py             create_app() factory + lifespan
+│   ├── container.py        composition root: which adapter implements which port
+│   ├── py.typed            "this package ships type information" (PEP 561)
+│   ├── core/               config.py (pydantic-settings), logging
+│   ├── domain/             models, ports, errors, retry, services, vector_math, statistics
+│   │                       (no FastAPI, no httpx2 imports - pure Python + NumPy)
+│   ├── infrastructure/llm/ fake.py, openai_compatible.py  (adapters for the LlmClient port)
+│   └── api/                schemas.py, errors.py, middleware.py, dependencies.py, routes/
+└── tests/
+    ├── unit/  api/  contract/  bdd/steps/  support/</div>
+      <p>The <strong>src layout</strong> means the package is importable only after it is installed (which
+        <code>uv sync</code> does), so tests exercise the same import paths as production and cannot accidentally
+        pick up files from the working directory. The ports-and-adapters structure is the subject of chapter
+        <a href="09-architecture.html">9</a>; here we focus on the language.</p>
+
+      <h2 id="typing">Type hints and <code>mypy --strict</code></h2>
+      <p>Python is dynamically typed at run time, but annotations let a static checker prove the absence of a whole
+        class of bugs before the code runs. The project configures mypy in strict mode:</p>
+      <pre><code><span class="c"># pyproject.toml</span>
+[tool.mypy]
+python_version = <span class="s">"3.12"</span>
+strict = true
+files = [<span class="s">"src"</span>]
+plugins = [<span class="s">"pydantic.mypy"</span>]</code></pre>
+      <p><code>strict = true</code> turns on, among others, <code>disallow_untyped_defs</code> (every function must
+        be annotated), <code>disallow_any_generics</code> (no bare <code>list</code> - say <code>list[float]</code>),
+        <code>warn_return_any</code> and <code>no_implicit_reexport</code>. The Pydantic plugin teaches mypy about
+        model constructors and field types.</p>
+      <div class="callout theory">
+        <strong>Why static types matter more in AI code</strong>
+        <p>LLM services pass around loosely structured data - JSON from providers, lists of floats, optional fields.
+          The most common production bugs are <code>None</code> where a string was expected, a list of lists where a
+          vector was expected, or a misspelled key. A type checker is a cheap, exhaustive proof over all code paths;
+          tests only sample them. Gradual typing (Siek &amp; Taha, 2006) lets us get those guarantees while keeping
+          Python's ergonomics.</p>
+      </div>
+      <p>Key syntax you will see everywhere: <code>str | None</code> (PEP 604 unions, instead of
+        <code>Optional[str]</code>), built-in generics <code>list[float]</code> and <code>tuple[T, int]</code> (PEP
+        585), <code>Literal["fake", "openai"]</code> for closed sets of strings, and
+        <code>collections.abc</code> types (<code>Sequence</code>, <code>AsyncIterator</code>,
+        <code>Callable</code>, <code>Awaitable</code>) for parameters, so callers may pass any compatible
+        implementation.</p>
+
+      <h3 id="generics">PEP 695 generics: <code>retry_async[T]</code></h3>
+      <p>Python 3.12 introduced inline type-parameter syntax. The retry helper works for any operation result type
+        <code>T</code> and returns that same type, together with the number of attempts used:</p>
+      <pre><code><span class="c"># src/bootcamp/domain/retry.py</span>
+Sleep = Callable[[float], Awaitable[None]]
+
+
+<span class="k">async def</span> <span class="f">retry_async</span>[T](
+    operation: Callable[[], Awaitable[T]],
+    policy: RetryPolicy,
+    *,
+    sleep: Sleep = asyncio.sleep,
+    rng: random.Random | None = None,
+) -&gt; tuple[T, int]:
+    <span class="s">"""Run ``operation``, retrying on ``TransientLlmError``.
+
+    Returns ``(result, attempts_used)``. Raises ``RetryExhaustedError`` when every
+    attempt failed. Non-transient errors are not retried.
+    """</span>
+    rng = rng <span class="k">or</span> random.Random()
+    attempt = 1
+    <span class="k">while</span> True:
+        <span class="k">try</span>:
+            <span class="k">return await</span> operation(), attempt
+        <span class="k">except</span> TransientLlmError <span class="k">as</span> exc:
+            <span class="k">if</span> attempt &gt;= policy.max_attempts:
+                <span class="k">raise</span> RetryExhaustedError(attempt, exc) <span class="k">from</span> exc
+            <span class="k">await</span> sleep(policy.backoff(attempt, rng))
+            attempt += 1</code></pre>
+      <p>Before 3.12 you would have written <code>T = TypeVar("T")</code> at module level. Note two design choices
+        that make this function testable: <code>sleep</code> and <code>rng</code> are <em>injected</em>
+        (keyword-only, after <code>*</code>), so unit tests pass a fake sleep that records delays and a seeded RNG
+        - no real waiting, fully deterministic. The algorithm itself (exponential backoff with full jitter) is
+        explained in chapter <a href="05-concurrency.html">5</a>.</p>
+
+      <h2 id="dataclasses">Value objects: frozen, slotted dataclasses</h2>
+      <pre><code><span class="c"># src/bootcamp/domain/models.py</span>
+<span class="k">@dataclass</span>(frozen=True, slots=True)
+<span class="k">class</span> <span class="f">ChatPrompt</span>:
+    message: str
+    system: str | None = None
+
+
+<span class="k">@dataclass</span>(frozen=True, slots=True)
+<span class="k">class</span> <span class="f">BatchItemResult</span>:
+    index: int
+    status: BatchStatus
+    reply: str | None
+    attempts: int
+    error: str | None</code></pre>
+      <ul>
+        <li><strong><code>frozen=True</code></strong> makes instances immutable (assignment raises
+          <code>FrozenInstanceError</code>) and hashable. Immutable values can be shared freely between concurrent
+          tasks - in the batch endpoint many coroutines handle prompts at once - without defensive copies or locks.</li>
+        <li><strong><code>slots=True</code></strong> generates <code>__slots__</code>: no per-instance
+          <code>__dict__</code>, lower memory, faster attribute access, and typos such as <code>p.mesage = …</code>
+          fail immediately.</li>
+        <li>The generated <code>__init__</code>, <code>__repr__</code> and <code>__eq__</code> remove boilerplate
+          while keeping value semantics: two prompts with the same fields are equal.</li>
+      </ul>
+      <p>Validation that belongs to a value lives in <code>__post_init__</code>, as in <code>RetryPolicy</code>:</p>
+      <pre><code><span class="k">@dataclass</span>(frozen=True, slots=True)
+<span class="k">class</span> <span class="f">RetryPolicy</span>:
+    max_attempts: int = 3
+    base_delay_seconds: float = 0.05
+    max_delay_seconds: float = 2.0
+
+    <span class="k">def</span> <span class="f">__post_init__</span>(self) -&gt; None:
+        <span class="k">if</span> self.max_attempts &lt; 1:
+            <span class="k">raise</span> ValueError(<span class="s">"max_attempts must be at least 1"</span>)</code></pre>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="k">@dataclass</span>(frozen=True, slots=True)
+<span class="k">class</span> <span class="f">ChatPrompt</span>:
+    message: str
+    system: str | None = None</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// domain/model/ChatPrompt.java - the Java track uses a record</span>
+<span class="k">public record</span> <span class="f">ChatPrompt</span>(String message, String system) {
+
+    <span class="k">public</span> ChatPrompt {
+        Objects.requireNonNull(message, <span class="s">"message"</span>);
+    }
+
+    <span class="k">public static</span> ChatPrompt of(String message) {
+        <span class="k">return new</span> ChatPrompt(message, <span class="k">null</span>);
+    }
+}</code></pre></div>
+      </div>
+
+      <h2 id="enums">Enumerations with <code>StrEnum</code></h2>
+      <pre><code><span class="k">class</span> <span class="f">SimilarityMetric</span>(StrEnum):
+    COSINE = <span class="s">"cosine"</span>
+    DOT = <span class="s">"dot"</span>
+    EUCLIDEAN = <span class="s">"euclidean"</span></code></pre>
+      <p><code>StrEnum</code> (3.11+) members <em>are</em> strings: <code>SimilarityMetric.COSINE == "cosine"</code>
+        is true and they serialise to JSON as plain strings. That makes them ideal for wire values defined in the
+        OpenAPI contract: Pydantic rejects <code>"manhattan"</code> with a 422 automatically, and mypy can check
+        that a <code>match</code> over the enum handles every member (see below).</p>
+
+      <h2 id="protocols">Ports with <code>typing.Protocol</code></h2>
+      <p>The domain needs "something that can complete a chat prompt". It declares that need as a
+        <strong>Protocol</strong>:</p>
+      <pre><code><span class="c"># src/bootcamp/domain/ports.py</span>
+<span class="k">class</span> <span class="f">LlmClient</span>(Protocol):
+    <span class="s">"""A chat-completion capable language model."""</span>
+
+    <span class="k">@property</span>
+    <span class="k">def</span> <span class="f">provider</span>(self) -&gt; str: ...
+
+    <span class="k">@property</span>
+    <span class="k">def</span> <span class="f">model</span>(self) -&gt; str: ...
+
+    <span class="k">async def</span> <span class="f">complete</span>(self, prompt: ChatPrompt) -&gt; str:
+        <span class="s">"""Return the full reply. Raises ``TransientLlmError`` or ``LlmError``."""</span>
+        ...
+
+    <span class="k">def</span> <span class="f">stream</span>(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+        <span class="s">"""Yield the reply in chunks as the model produces them."""</span>
+        ...
+
+    <span class="k">async def</span> <span class="f">aclose</span>(self) -&gt; None:
+        <span class="s">"""Release network resources."""</span>
+        ...</code></pre>
+      <p>Protocols implement <strong>structural typing</strong> (PEP 544): a class satisfies
+        <code>LlmClient</code> if it has the right members with compatible types - it does <em>not</em> need to
+        inherit from it. <code>FakeLlmClient</code> and <code>OpenAICompatibleLlmClient</code> never mention
+        <code>LlmClient</code>, yet mypy verifies they conform wherever they are used as one, e.g. in
+        <code>build_llm_client(settings) -&gt; LlmClient</code>. Two subtleties:</p>
+      <ul>
+        <li>A plain class attribute <code>provider = "fake"</code> satisfies a read-only <code>@property</code> in
+          the protocol.</li>
+        <li><code>stream</code> is declared as an ordinary <code>def</code> returning
+          <code>AsyncIterator[str]</code>; implementations write it as <code>async def … yield</code>. Calling an
+          async generator function returns an async iterator immediately (no <code>await</code>), so the types match
+          exactly. Declaring it <code>async def</code> in the protocol would instead mean "a coroutine that returns
+          an iterator" - a classic mistake.</li>
+      </ul>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># structural: FakeLlmClient does not inherit from LlmClient</span>
+<span class="k">class</span> <span class="f">FakeLlmClient</span>:
+    provider = <span class="s">"fake"</span>
+    model = <span class="s">"fake-echo"</span>
+    ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// nominal: Java adapters declare "implements LlmClient"</span>
+<span class="k">public interface</span> <span class="f">LlmClient</span> {
+    String provider();
+    String model();
+    String complete(ChatPrompt prompt);
+    <span class="c">/** Returns the reply in chunks as the model produces them. Callers must close the stream. */</span>
+    Stream&lt;String&gt; stream(ChatPrompt prompt);
+}</code></pre></div>
+      </div>
+
+      <h2 id="pattern-matching">Structural pattern matching</h2>
+      <p>The <code>match</code> statement (PEP 634) dispatches on the metric in <code>vector_math.py</code>:</p>
+      <pre><code><span class="k">match</span> metric:
+    <span class="k">case</span> SimilarityMetric.COSINE:
+        ...
+        <span class="k">return</span> float(np.clip(np.dot(va, vb) / (norm_a * norm_b), -1.0, 1.0))
+    <span class="k">case</span> SimilarityMetric.DOT:
+        <span class="k">return</span> float(np.dot(va, vb))
+    <span class="k">case</span> SimilarityMetric.EUCLIDEAN:
+        <span class="k">return</span> float(np.linalg.norm(va - vb))</code></pre>
+      <p>Dotted names such as <code>SimilarityMetric.COSINE</code> are <em>value patterns</em> (compared with
+        <code>==</code>); a bare name like <code>case cosine:</code> would instead be a <em>capture pattern</em>
+        that matches anything and binds it - a notorious pitfall. Because the enum is closed, mypy performs
+        <strong>exhaustiveness checking</strong>: if someone adds a fourth metric without a case, the function
+        can fall off the end and mypy reports a missing return. Java's switch expression gives the same guarantee
+        at compile time.</p>
+
+      <h2 id="pydantic">Validating untrusted input with Pydantic v2</h2>
+      <p>The domain trusts its inputs; the API layer must not. Request schemas encode the OpenAPI contract's
+        constraints with <code>Annotated</code> metadata:</p>
+      <pre><code><span class="c"># src/bootcamp/api/schemas.py</span>
+<span class="k">def</span> <span class="f">_not_blank</span>(value: str) -&gt; str:
+    <span class="k">if not</span> value.strip():
+        <span class="k">raise</span> ValueError(<span class="s">"must not be blank"</span>)
+    <span class="k">return</span> value
+
+
+MessageText = Annotated[
+    str, StringConstraints(min_length=1, max_length=8000), AfterValidator(_not_blank)
+]
+
+
+<span class="k">class</span> <span class="f">ChatRequest</span>(BaseModel):
+    message: MessageText
+    system: Annotated[str, StringConstraints(max_length=4000)] | None = None
+
+    <span class="k">def</span> <span class="f">to_prompt</span>(self) -&gt; ChatPrompt:
+        <span class="k">return</span> ChatPrompt(message=self.message, system=self.system)
+
+
+<span class="k">class</span> <span class="f">BatchChatRequest</span>(BaseModel):
+    messages: Annotated[list[MessageText], Field(min_length=1, max_length=100)]
+    max_concurrency: Annotated[int, Field(ge=1, le=64)] | None = None
+
+
+<span class="k">class</span> <span class="f">BootstrapRequest</span>(BaseModel):
+    values: Annotated[list[float], Field(min_length=2, max_length=10_000)]
+    confidence: Annotated[float, Field(gt=0, lt=1)] = 0.95
+    resamples: Annotated[int, Field(ge=100, le=20_000)] = 2000
+    seed: int | None = None</code></pre>
+      <ul>
+        <li><code>Annotated[T, …]</code> attaches constraints to a type without changing it - to mypy,
+          <code>MessageText</code> is just <code>str</code>. The alias is reused for single and batch messages, so
+          the rule is defined once.</li>
+        <li>Constraints are checked by pydantic-core (Rust) in a single pass; validators run in order, so
+          <code>_not_blank</code> sees only strings that already meet the length limits.</li>
+        <li>Upper bounds (8000 characters, 100 messages, 10 000 values, 20 000 resamples) are a
+          <strong>security control</strong>, not a nicety: they cap the CPU, memory and LLM cost a single request
+          can cause.</li>
+        <li><code>to_prompt()</code> and <code>BatchItem.from_domain()</code> translate between wire schemas and
+          domain objects, so FastAPI types never leak into the domain.</li>
+      </ul>
+      <p>FastAPI turns validation failures into HTTP 422; the project's exception handlers reshape them into RFC
+        9457 <code>application/problem+json</code> so both tracks return the same error body (chapter
+        <a href="06-http-apis.html">6</a>).</p>
+
+      <h2 id="settings">Typed configuration with pydantic-settings</h2>
+      <pre><code><span class="c"># src/bootcamp/core/config.py</span>
+<span class="k">class</span> <span class="f">Settings</span>(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix=<span class="s">"BOOTCAMP_"</span>, env_file=<span class="s">".env"</span>, extra=<span class="s">"ignore"</span>)
+
+    app_name: str = <span class="s">"bootcamp-python"</span>
+    log_level: str = <span class="s">"INFO"</span>
+
+    llm_provider: Literal[<span class="s">"fake"</span>, <span class="s">"openai"</span>] = <span class="s">"fake"</span>
+    llm_base_url: str = <span class="s">"http://localhost:11434/v1"</span>
+    llm_api_key: SecretStr = SecretStr(<span class="s">"not-set"</span>)
+    llm_model: str = <span class="s">"llama3.2"</span>
+    llm_timeout_seconds: float = Field(default=60.0, gt=0)
+
+    batch_max_concurrency: int = Field(default=4, ge=1, le=64)
+    retry_max_attempts: int = Field(default=3, ge=1, le=10)
+    retry_base_delay_seconds: float = Field(default=0.05, ge=0)
+    retry_max_delay_seconds: float = Field(default=2.0, ge=0)
+
+
+<span class="k">@lru_cache</span>
+<span class="k">def</span> <span class="f">get_settings</span>() -&gt; Settings:
+    <span class="s">"""Settings are read once per process and then cached."""</span>
+    <span class="k">return</span> Settings()</code></pre>
+      <p>Each field is read from an environment variable (<code>BOOTCAMP_LLM_PROVIDER</code>,
+        <code>BOOTCAMP_RETRY_MAX_ATTEMPTS</code>, …), parsed to its declared type and validated at start-up - a typo
+        such as <code>BOOTCAMP_LLM_PROVIDER=opneai</code> stops the process with a clear error instead of failing on
+        the first request. This is the twelve-factor "config in the environment" principle, and the Java track reads
+        the same variables.</p>
+      <div class="callout danger">
+        <strong>Secrets</strong>
+        <p><code>SecretStr</code> prints as <code>**********</code> in logs, reprs and tracebacks; the real value is
+          only available through <code>.get_secret_value()</code>, which the composition root calls exactly once when
+          building the OpenAI-compatible client. <code>.env</code> is git-ignored and excluded from the Docker build
+          context - never bake keys into an image.</p>
+      </div>
+
+      <h2 id="generators">Generators and async generators</h2>
+      <p>A function containing <code>yield</code> is a generator: calling it returns an iterator that runs the body
+        lazily, one value at a time. With <code>async def</code> it becomes an <strong>async generator</strong>,
+        consumed with <code>async for</code>, which may <code>await</code> between values. This is precisely the
+        shape of token streaming. The fake client simulates it:</p>
+      <pre><code><span class="c"># src/bootcamp/infrastructure/llm/fake.py</span>
+<span class="k">async def</span> <span class="f">stream</span>(self, prompt: ChatPrompt) -&gt; AsyncIterator[str]:
+    self._simulate_failures(prompt.message)
+    words = self._reply(prompt).split(<span class="s">" "</span>)
+    <span class="k">for</span> i, word <span class="k">in</span> enumerate(words):
+        <span class="k">await</span> asyncio.sleep(0)
+        <span class="k">yield</span> word <span class="k">if</span> i == len(words) - 1 <span class="k">else</span> word + <span class="s">" "</span></code></pre>
+      <p><code>await asyncio.sleep(0)</code> yields control to the event loop between chunks, as real network I/O
+        would, so tests exercise genuine interleaving. Concatenating all chunks reproduces the full reply exactly
+        (the trailing space is added to every word but the last) - a property the SSE tests check. The real adapter
+        has the same signature but reads <code>data:</code> lines from the provider's server-sent-event stream with
+        <code>httpx2</code>'s <code>aiter_lines()</code>, stopping at <code>[DONE]</code>.</p>
+      <div class="callout warning">
+        <strong>When is the error raised?</strong>
+        <p>Because the body of a generator runs lazily, <code>_simulate_failures</code> executes on the first
+          <code>async for</code> iteration, not when <code>stream()</code> is called. Code that wraps
+          <code>client.stream(p)</code> in <code>try</code> without iterating inside it will not catch the error.
+          The same laziness applies to Java's <code>Stream</code>.</p>
+      </div>
+
+      <h2 id="context-managers">Context managers and the application lifespan</h2>
+      <p><code>with</code> / <code>async with</code> guarantee clean-up: <code>__exit__</code> /
+        <code>__aexit__</code> run whether the block finishes normally or raises. <code>contextlib.asynccontextmanager</code>
+        builds one from an async generator - code before <code>yield</code> is set-up, the <code>finally</code>
+        after it is tear-down. FastAPI uses exactly this for the application lifespan:</p>
+      <pre><code><span class="c"># src/bootcamp/main.py</span>
+<span class="k">def</span> <span class="f">create_app</span>(settings: Settings | None = None, llm: LlmClient | None = None) -&gt; FastAPI:
+    settings = settings <span class="k">or</span> get_settings()
+    configure_logging(settings.log_level)
+
+    <span class="k">@asynccontextmanager</span>
+    <span class="k">async def</span> <span class="f">lifespan</span>(app: FastAPI) -&gt; AsyncIterator[None]:
+        container = build_container(settings, llm)
+        app.state.container = container
+        <span class="k">try</span>:
+            <span class="k">yield</span>
+        <span class="k">finally</span>:
+            <span class="k">await</span> container.llm.aclose()
+
+    app = FastAPI(
+        title=<span class="s">"RAG Course - Module 0 Bootcamp (Python track)"</span>,
+        version=__version__,
+        lifespan=lifespan,
+    )
+    app.add_middleware(RequestIdMiddleware)
+    register_exception_handlers(app)
+    <span class="k">for</span> module <span class="k">in</span> (health, chat, vectors, statistics):
+        app.include_router(module.router)
+    <span class="k">return</span> app</code></pre>
+      <p>The <strong>application factory</strong> pattern (no module-level <code>app</code> global) lets every test
+        build a fresh app with its own settings and a fake LLM: <code>create_app(settings, llm=FakeLlmClient())</code>.
+        Uvicorn runs it with <code>uvicorn bootcamp.main:create_app --factory</code>. The lifespan closes the HTTP
+        connection pool of the real adapter on shutdown, so a container stopped by Docker (SIGTERM) releases its
+        sockets cleanly.</p>
+
+      <h2 id="exceptions">Exceptions as part of the domain language</h2>
+      <pre><code><span class="c"># src/bootcamp/domain/errors.py</span>
+<span class="k">class</span> <span class="f">DomainError</span>(Exception):
+    <span class="s">"""Base class for all errors raised by the domain layer."""</span>
+
+<span class="k">class</span> <span class="f">DomainValidationError</span>(DomainError):
+    <span class="s">"""The input is well-formed but violates a business rule (HTTP 422)."""</span>
+
+<span class="k">class</span> <span class="f">LlmError</span>(DomainError):
+    <span class="s">"""The LLM provider failed and retrying will not help (HTTP 502)."""</span>
+
+<span class="k">class</span> <span class="f">TransientLlmError</span>(LlmError):
+    <span class="s">"""The LLM provider failed temporarily (timeout, rate limit, 5xx); retrying may help."""</span>
+
+<span class="k">class</span> <span class="f">RetryExhaustedError</span>(LlmError):
+    <span class="s">"""A transient failure persisted after every allowed attempt (HTTP 503)."""</span>
+
+    <span class="k">def</span> <span class="f">__init__</span>(self, attempts: int, cause: Exception) -&gt; None:
+        super().__init__(f<span class="s">"gave up after {attempts} attempts: {cause}"</span>)
+        self.attempts = attempts</code></pre>
+      <p>The hierarchy encodes <em>what the caller should do</em>: retry (<code>TransientLlmError</code>), give up
+        (<code>LlmError</code>), or fix the request (<code>DomainValidationError</code>). The adapter translates
+        vendor failures into it - <code>httpx2.TransportError</code> and HTTP 408/409/429/5xx become transient,
+        other statuses permanent - and the API layer maps each class to one HTTP status. Always chain with
+        <code>raise … from exc</code> so the original traceback is preserved as <code>__cause__</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Python (domain/errors.py)</th><th>Java (domain/error/)</th><th>HTTP</th></tr></thead>
+          <tbody>
+            <tr><td><code>DomainValidationError</code></td><td><code>DomainValidationException</code></td><td>422</td></tr>
+            <tr><td><code>LlmError</code></td><td><code>LlmException</code></td><td>502</td></tr>
+            <tr><td><code>TransientLlmError</code></td><td><code>TransientLlmException</code></td><td>retried; 503 if it escapes</td></tr>
+            <tr><td><code>RetryExhaustedError</code></td><td><code>RetryExhaustedException</code></td><td>503</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="packaging">Packaging and tooling with uv</h2>
+      <pre><code><span class="c"># pyproject.toml (abridged)</span>
+[project]
+name = <span class="s">"rag-course-bootcamp"</span>
+requires-python = <span class="s">"&gt;=3.12"</span>
+dependencies = [
+    <span class="s">"fastapi&gt;=0.168,&lt;1"</span>,
+    <span class="s">"uvicorn[standard]&gt;=0.58,&lt;1"</span>,
+    <span class="s">"pydantic&gt;=2.11,&lt;3"</span>,
+    <span class="s">"pydantic-settings&gt;=2.16,&lt;3"</span>,
+    <span class="s">"httpx2&gt;=2.18,&lt;3"</span>,
+    <span class="s">"numpy&gt;=2.2,&lt;3"</span>,
+]
+
+[dependency-groups]
+dev = [<span class="s">"pytest&gt;=9.2,&lt;10"</span>, <span class="s">"pytest-bdd&gt;=9.0,&lt;10"</span>, <span class="s">"pytest-cov&gt;=7.1,&lt;8"</span>,
+       <span class="s">"pyyaml&gt;=6.0,&lt;7"</span>, <span class="s">"ruff&gt;=0.17,&lt;0.18"</span>, <span class="s">"mypy&gt;=2.5,&lt;3"</span>]
+
+[tool.pytest.ini_options]
+addopts = [<span class="s">"-ra"</span>, <span class="s">"--strict-markers"</span>, <span class="s">"--strict-config"</span>]
+filterwarnings = [<span class="s">"error"</span>]
+
+[tool.ruff.lint]
+select = [<span class="s">"E"</span>, <span class="s">"W"</span>, <span class="s">"F"</span>, <span class="s">"I"</span>, <span class="s">"N"</span>, <span class="s">"B"</span>, <span class="s">"UP"</span>, <span class="s">"SIM"</span>, <span class="s">"RUF"</span>, <span class="s">"PT"</span>, <span class="s">"ASYNC"</span>, <span class="s">"C4"</span>, <span class="s">"RET"</span>, <span class="s">"TID"</span>]</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Concept</th><th>What it gives you</th></tr></thead>
+          <tbody>
+            <tr><td>Version ranges in <code>pyproject.toml</code></td><td>What the package <em>accepts</em>; upper bounds on the major version guard against breaking releases.</td></tr>
+            <tr><td><code>uv.lock</code></td><td>What is <em>actually installed</em>: exact versions and hashes of every transitive dependency, identical on every laptop, in CI and in the image.</td></tr>
+            <tr><td><code>uv sync --locked</code></td><td>Installs exactly the lock; fails if <code>pyproject.toml</code> and the lock disagree. The Dockerfile uses <code>--no-dev</code> so test tools never reach production.</td></tr>
+            <tr><td>Dependency groups (PEP 735)</td><td>Development-only tools that are not part of the published package metadata.</td></tr>
+            <tr><td>ruff</td><td>Linter and formatter in one; <code>ASYNC</code> rules catch blocking calls inside coroutines, <code>B</code> catches common bugs, <code>UP</code> enforces modern syntax.</td></tr>
+            <tr><td><code>filterwarnings = ["error"]</code></td><td>Every warning fails the test run, so deprecations are dealt with when they appear, not when the next major version removes the API.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="httpx2">Case study: from httpx to httpx2</h3>
+      <p>The policy <code>filterwarnings = ["error"]</code> paid off while building this module. Recent Starlette
+        releases moved <code>TestClient</code> - which FastAPI re-exports - to the <strong>httpx2</strong> package,
+        and emit a warning when only the older <code>httpx</code> is present. With warnings as errors the test suite
+        failed immediately. There were two options: add an ignore rule to silence the warning, or migrate. We
+        migrated: the dependency became <code>httpx2&gt;=2.18,&lt;3</code>, and the OpenAI-compatible adapter
+        (<code>httpx2.AsyncClient</code>, <code>httpx2.TransportError</code>, an injectable
+        <code>httpx2.AsyncBaseTransport</code> for tests) and the BDD black-box client (<code>httpx2.Client</code>)
+        were updated together, because the two packages define distinct types - an <code>httpx</code> exception will
+        not be caught by an <code>except httpx2.TransportError</code>.</p>
+      <div class="callout tip">
+        <strong>The general lesson</strong>
+        <p>A silenced warning is technical debt with an unknown due date. Treat warnings as failing tests, fix them
+          at the source, and let the lockfile plus CI tell you the moment an upgrade changes behaviour. Expect this
+          kind of ecosystem churn throughout an AI course - the libraries move fast.</p>
+      </div>
+
+      <h3 id="commands">Daily commands</h3>
+      <pre><code>cd modules/00-bootcamp/python
+uv sync                                   <span class="c"># create .venv from uv.lock (incl. dev group)</span>
+uv run ruff check . &amp;&amp; uv run ruff format --check .
+uv run mypy                               <span class="c"># strict, over src/</span>
+uv run pytest                             <span class="c"># unit + API + contract + BDD, with coverage gate</span>
+uv run uvicorn bootcamp.main:create_app --factory --reload --port 8000</code></pre>
+
+      <section class="summary">
+        <h2>Summary</h2>
+        <ul>
+          <li>Strict typing plus PEP 695 generics give compile-time-like guarantees; inject time and randomness to keep code testable.</li>
+          <li>Frozen, slotted dataclasses and <code>StrEnum</code> model the domain; Protocols define ports structurally.</li>
+          <li>Pydantic validates everything that crosses the HTTP boundary; pydantic-settings validates configuration at start-up.</li>
+          <li>Async generators model streaming; async context managers (lifespan) guarantee clean-up.</li>
+          <li>uv's lockfile, dependency groups, ruff, mypy and warnings-as-errors make the build reproducible and strict.</li>
+        </ul>
+      </section>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>What would go wrong if <code>ChatPrompt</code> were a mutable dataclass shared between concurrent batch tasks?</summary>
+          <p>Any task could modify a prompt another task is still using, producing data races that are hard to
+            reproduce. Frozen instances can be shared safely and are also hashable (usable as dict keys, as in the
+            fake client's call counter keyed by message).</p></details>
+        <details><summary>Why does <code>FakeLlmClient</code> satisfy <code>LlmClient</code> without inheriting from it?</summary>
+          <p><code>LlmClient</code> is a <code>Protocol</code>: conformance is structural. mypy checks that the class
+            has <code>provider</code>, <code>model</code>, <code>complete</code>, <code>stream</code> and
+            <code>aclose</code> with compatible signatures wherever it is used as an <code>LlmClient</code>.</p></details>
+        <details><summary>Why is <code>stream</code> declared with <code>def</code>, not <code>async def</code>, in the protocol?</summary>
+          <p>Calling an async generator function returns an <code>AsyncIterator</code> directly. <code>async def
+            stream(...) -&gt; AsyncIterator[str]</code> without <code>yield</code> would describe a coroutine that must be
+            awaited to obtain the iterator, which does not match the implementations.</p></details>
+        <details><summary>In a <code>match</code> statement, what is the difference between <code>case SimilarityMetric.DOT:</code> and <code>case dot:</code>?</summary>
+          <p>The dotted form is a value pattern compared with <code>==</code>. A bare name is a capture pattern: it
+            matches any value and binds it to <code>dot</code>, so every later case becomes unreachable.</p></details>
+        <details><summary>Why are there upper limits such as <code>max_length=8000</code> and <code>le=20_000</code> on request fields?</summary>
+          <p>They bound the resources (CPU, memory, LLM tokens and money) one request can consume - a defence
+            against accidental or malicious denial of service - and they are part of the shared contract both tracks
+            enforce.</p></details>
+        <details><summary>What happens if you set <code>BOOTCAMP_BATCH_MAX_CONCURRENCY=0</code>?</summary>
+          <p>pydantic-settings validates the field against <code>ge=1</code> when <code>Settings()</code> is
+            constructed, so the service fails at start-up with a validation error rather than misbehaving at run
+            time.</p></details>
+        <details><summary>What is the difference between the version ranges in <code>pyproject.toml</code> and <code>uv.lock</code>?</summary>
+          <p>The ranges state which versions are acceptable; the lock records the exact resolved versions and hashes
+            of all transitive dependencies, so every environment installs the identical set. <code>uv sync
+            --locked</code> refuses to proceed if the two disagree.</p></details>
+        <details><summary>Why did the project migrate to httpx2 instead of filtering the Starlette warning?</summary>
+          <p>The warning signalled a real ecosystem change; silencing it would hide a future break. Migrating the
+            adapter, its exception handling and the test clients together keeps the types consistent and the suite
+            warning-free under <code>filterwarnings = ["error"]</code>.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li><a href="https://peps.python.org/pep-0544/">PEP 544 - Protocols: Structural subtyping</a>.</li>
+        <li><a href="https://peps.python.org/pep-0634/">PEP 634 - Structural Pattern Matching: Specification</a>.</li>
+        <li><a href="https://peps.python.org/pep-0695/">PEP 695 - Type Parameter Syntax</a>.</li>
+        <li><a href="https://peps.python.org/pep-0735/">PEP 735 - Dependency Groups in pyproject.toml</a>.</li>
+        <li><a href="https://mypy.readthedocs.io/">mypy documentation</a>, especially "The mypy configuration file" (strict mode).</li>
+        <li><a href="https://docs.pydantic.dev/">Pydantic documentation</a> - validators, <code>Annotated</code> constraints, settings management.</li>
+        <li><a href="https://fastapi.tiangolo.com/advanced/events/">FastAPI - Lifespan events</a>.</li>
+        <li><a href="https://docs.astral.sh/uv/">uv documentation</a> and <a href="https://docs.astral.sh/ruff/">ruff documentation</a>.</li>
+        <li>Luciano Ramalho - <em>Fluent Python</em>, 2nd edition (O'Reilly, 2022).</li>
+        <li>Jeremy Siek, Walid Taha - "Gradual Typing for Functional Languages", Scheme and Functional Programming Workshop, 2006.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="02-math-foundations.html"><small>Previous</small>2. Mathematical foundations</a>
+        <a class="next" href="04-java-essentials.html"><small>Next chapter</small>4. Modern Java essentials</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>

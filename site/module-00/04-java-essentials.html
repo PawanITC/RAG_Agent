@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4. Modern Java essentials · Module 0 · RAG &amp; AI Agents</title>
+  <meta name="description" content="Modern Java 21 for enterprise AI services: records, sealed types, pattern matching, generics, streams, exceptions, Maven, and Spring Boot 4 configuration, using the Module 0 bootcamp service as the running example.">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script defer src="../assets/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="brand" href="../index.html">RAG <span>&amp;</span> AI Agents</a>
+    <span class="module-title">Module 0 · Language &amp; Tooling Bootcamp</span>
+    <div class="track-toggle" role="group" aria-label="Show language track">
+      <button data-track="both" aria-pressed="true">Both</button>
+      <button data-track="python" aria-pressed="false">Python</button>
+      <button data-track="java" aria-pressed="false">Java</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="Module 0 chapters">
+      <h2>Module 0</h2>
+      <ol>
+        <li><a href="index.html">Module overview</a></li>
+        <li><a href="01-orientation.html">Orientation &amp; architecture</a></li>
+        <li><a href="02-math-foundations.html">Mathematical foundations</a></li>
+        <li><a href="03-python-essentials.html">Modern Python essentials</a></li>
+        <li><a href="04-java-essentials.html" aria-current="page">Modern Java essentials</a></li>
+        <li><a href="05-concurrency.html">Concurrency &amp; resilience</a></li>
+        <li><a href="06-http-apis.html">HTTP APIs &amp; contracts</a></li>
+        <li><a href="07-llm-basics.html">Your first LLM call</a></li>
+        <li><a href="08-numerics-tensors.html">Numerics &amp; tensors</a></li>
+        <li><a href="09-architecture.html">Enterprise architecture</a></li>
+        <li><a href="10-testing-bdd.html">Testing &amp; BDD</a></li>
+        <li><a href="11-docker.html">Docker &amp; containers</a></li>
+        <li><a href="12-cicd-deploy.html">CI/CD &amp; deployment</a></li>
+        <li><a href="13-lab-exercises.html">Lab, exercises &amp; quiz</a></li>
+      </ol>
+      <h2>Resources</h2>
+      <div class="side-links">
+        <a href="../index.html">Course home</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/tree/main/modules/00-bootcamp">Module 0 source code</a>
+        <a href="https://github.com/PawanITC/RAG_Agent/blob/main/COURSE_OUTLINE.md">Full course outline</a>
+      </div>
+    </nav>
+
+    <main class="content" id="main">
+      <p class="breadcrumb"><a href="../index.html">Course</a> / <a href="index.html">Module 0</a> / Chapter 4</p>
+      <h1>4. Modern Java essentials</h1>
+      <p class="lead">Java 21 is not the Java of 2010. Records, sealed types, pattern matching and virtual threads
+        let you write data-oriented, type-safe service code that is as concise as Python and far easier to refactor
+        at scale. This chapter teaches the language features and the build/framework tooling the Java track relies on,
+        always pointing at the real bootcamp code.</p>
+      <div class="meta">
+        <span class="badge">≈ 90 minutes</span>
+        <span class="badge java">Java 21 LTS</span>
+        <span class="badge java">Maven · Spring Boot 4.2 · Spring AI 2.1</span>
+        <span class="badge python">Python comparisons included</span>
+      </div>
+
+      <section class="objectives">
+        <h2>Learning objectives</h2>
+        <ul>
+          <li>Model immutable domain data with <strong>records</strong> and enforce invariants in compact constructors.</li>
+          <li>Use <strong>enums, sealed types and exhaustive <code>switch</code></strong> so the compiler proves every case is handled.</li>
+          <li>Read and write <strong>generic</strong> APIs and <strong>functional interfaces</strong>, and know why we inject <code>Sleeper</code> and <code>Supplier</code>.</li>
+          <li>Design an <strong>unchecked domain-exception hierarchy</strong> that maps cleanly onto HTTP status codes.</li>
+          <li>Explain the anatomy of a <strong>Maven POM</strong>: parent, BOMs, scopes, lifecycle phases, resource directories.</li>
+          <li>Explain Spring Boot <strong>auto-configuration</strong>, starters, typed <code>@ConfigurationProperties</code> and profiles.</li>
+        </ul>
+      </section>
+
+      <h2 id="why-modern-java">Why "modern" Java matters for AI services</h2>
+      <p>Most production retrieval and agent systems sit inside existing enterprise backends: search clusters built on
+        Lucene, payment and identity services, message buses. Those are overwhelmingly JVM systems. Since Java 16-21
+        the language gained features that remove most of the boilerplate that gave Java its reputation:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Feature (version)</th><th>What it replaces</th><th>Where the bootcamp uses it</th></tr></thead>
+          <tbody>
+            <tr><td>Records (16)</td><td>Hand-written immutable classes with <code>equals/hashCode/toString</code>, Lombok</td><td>Every domain model, DTO and config class</td></tr>
+            <tr><td>Sealed types (17)</td><td>"Closed" hierarchies documented only in comments</td><td>Taught here; used for state machines from Lab 8</td></tr>
+            <tr><td>Pattern matching for <code>switch</code> and <code>instanceof</code> (21)</td><td>Visitor pattern, cast chains</td><td><code>VectorMath.similarity</code>, <code>SpringAiLlmClient.translate</code></td></tr>
+            <tr><td>Virtual threads (21)</td><td>Reactive frameworks and thread-pool tuning for I/O-bound work</td><td><code>BatchChatService</code>, SSE streaming, Tomcat (<a href="05-concurrency.html">chapter 5</a>)</td></tr>
+            <tr><td><code>var</code> (10), text blocks (15), <code>String.formatted</code> (15)</td><td>Redundant type names, string concatenation</td><td>Messages in exceptions and validation</td></tr>
+            <tr><td>Sequenced collections (21)</td><td><code>list.get(0)</code>, <code>list.get(list.size()-1)</code></td><td><code>getFirst()</code> in tests and the Spring MockMvc assertions</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout theory">
+        <strong>Data-oriented programming</strong>
+        <p>Brian Goetz describes the combination of records, sealed types and pattern matching as <em>data-oriented
+          programming</em>: model data as immutable, transparent carriers; model alternatives as closed sums; and write
+          behaviour as total functions over those shapes. This is exactly the algebraic-data-type style of ML and
+          Haskell, and it is why a Java domain layer can be as small and as testable as a Python one.</p>
+      </div>
+
+      <h2 id="records">Records: immutable data with invariants</h2>
+      <p>A record declares a <em>transparent carrier</em> for a fixed set of values. The compiler generates a canonical
+        constructor, accessors named after the components (<code>message()</code>, not <code>getMessage()</code>),
+        and value-based <code>equals</code>, <code>hashCode</code> and <code>toString</code>. Fields are
+        <code>private final</code>; there are no setters. Two records with equal components are equal, which is what you
+        want for value objects and what makes assertions like <code>isEqualTo(BatchItemResult.failed(0, 1, "..."))</code>
+        work in tests.</p>
+      <h3 id="compact-constructors">Compact constructors enforce invariants</h3>
+      <p>A <em>compact constructor</em> runs before the fields are assigned. It is the single place to validate or
+        normalise input, so an invalid instance can never exist. Compare the Python dataclass equivalent:</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/retry.py</span>
+@dataclass(frozen=True, slots=True)
+class RetryPolicy:
+    max_attempts: int = 3
+    base_delay_seconds: float = 0.05
+    max_delay_seconds: float = 2.0
+
+    def __post_init__(self) -&gt; None:
+        if self.max_attempts &lt; 1:
+            raise ValueError("max_attempts must be at least 1")</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/RetryPolicy.java</span>
+public record RetryPolicy(int maxAttempts, Duration baseDelay, Duration maxDelay) {
+
+    public RetryPolicy {                       <span class="c">// compact constructor: no parameter list</span>
+        if (maxAttempts &lt; 1) {
+            throw new IllegalArgumentException("maxAttempts must be at least 1");
+        }
+        Objects.requireNonNull(baseDelay, "baseDelay");
+        Objects.requireNonNull(maxDelay, "maxDelay");
+    }
+
+    public static RetryPolicy defaults() {     <span class="c">// static factory with a meaningful name</span>
+        return new RetryPolicy(3, Duration.ofMillis(50), Duration.ofSeconds(2));
+    }
+    ...
+}</code></pre></div>
+      </div>
+      <p>The smallest record in the code base shows the same idea plus a <em>named factory</em>:</p>
+      <pre><code><span class="c">// java/.../domain/model/ChatPrompt.java</span>
+public record ChatPrompt(String message, String system) {
+
+    public ChatPrompt {
+        Objects.requireNonNull(message, "message");   <span class="c">// system may be null: it is optional</span>
+    }
+
+    public static ChatPrompt of(String message) {
+        return new ChatPrompt(message, null);
+    }
+}</code></pre>
+      <div class="callout warning">
+        <strong>Records are shallowly immutable</strong>
+        <p>A record holding a <code>List</code> holds a <em>reference</em>. If a caller passes a mutable
+          <code>ArrayList</code> and later mutates it, the record "changes". When a record owns a collection, copy it
+          defensively in the compact constructor: <code>messages = List.copyOf(messages);</code>.
+          <code>List.copyOf</code> returns an unmodifiable list and is a no-op if the input is already unmodifiable.
+          The BDD <code>SseParser.Result</code> does exactly this with <code>List.copyOf(deltas)</code>, and
+          <code>Stream.toList()</code> (used throughout the controllers) already returns an unmodifiable list.</p>
+      </div>
+      <h3 id="nested-records">Grouping related records</h3>
+      <p>Request/response DTOs live together in a holder class with a private constructor, e.g.
+        <code>api/dto/ChatDtos.java</code>. Nested records are implicitly <code>static</code>. This keeps one file
+        per <em>API area</em> rather than one per tiny type, and the holder name documents the boundary:</p>
+      <pre><code>public final class ChatDtos {
+    private ChatDtos() {
+    }
+
+    public record ChatRequest(@NotBlank @Size(max = 8000) String message, @Size(max = 4000) String system) {
+        public ChatPrompt toPrompt() {
+            return new ChatPrompt(message, system);
+        }
+    }
+
+    public record BatchChatRequest(
+            @NotEmpty @Size(max = 100) List&lt;@NotBlank @Size(max = 8000) String&gt; messages,
+            @JsonProperty("max_concurrency") @Min(1) @Max(64) Integer maxConcurrency) {
+    }
+    ...
+}</code></pre>
+      <p>Note the annotations on the <em>type argument</em>: <code>List&lt;@NotBlank String&gt;</code> validates every
+        element (Bean Validation "container element constraints"). <code>Integer</code> rather than <code>int</code>
+        is deliberate: the field is optional, and only a reference type can be <code>null</code>.</p>
+
+      <h2 id="enums-sealed">Enums, sealed types and exhaustive switch</h2>
+      <h3 id="enums">Enums with a wire value</h3>
+      <p>The domain uses Java naming (<code>COSINE</code>), the HTTP contract uses lowercase strings
+        (<code>"cosine"</code>). Instead of leaking JSON concerns into the domain with annotations, the enum exposes
+        explicit conversion methods:</p>
+      <pre><code><span class="c">// java/.../domain/model/SimilarityMetric.java</span>
+public enum SimilarityMetric {
+    COSINE,
+    DOT,
+    EUCLIDEAN;
+
+    public static SimilarityMetric fromWireValue(String value) {
+        return valueOf(value.toUpperCase(Locale.ROOT));
+    }
+
+    public String wireValue() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+}</code></pre>
+      <div class="callout tip">
+        <strong>Always pass <code>Locale.ROOT</code></strong>
+        <p><code>"i".toUpperCase()</code> in a Turkish locale is <code>"İ"</code> (dotted capital I), so
+          <code>valueOf</code> would fail on servers with a Turkish default locale. Case conversion of identifiers must
+          be locale-independent.</p>
+      </div>
+      <h3 id="exhaustive-switch">Switch expressions are total</h3>
+      <p>A <code>switch</code> <em>expression</em> (arrow form, yields a value) over an enum or sealed type must be
+        exhaustive. If someone adds <code>MANHATTAN</code> to <code>SimilarityMetric</code>, <code>VectorMath</code>
+        stops compiling until the new case is handled - a compile-time guarantee instead of a runtime
+        <code>default: throw</code>.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># python/src/bootcamp/domain/vector_math.py - match is NOT checked for exhaustiveness at runtime;</span>
+<span class="c"># mypy can check it statically for enums.</span>
+match metric:
+    case SimilarityMetric.COSINE:
+        ...
+    case SimilarityMetric.DOT:
+        return float(np.dot(va, vb))
+    case SimilarityMetric.EUCLIDEAN:
+        return float(np.linalg.norm(va - vb))</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/VectorMath.java</span>
+return switch (metric) {
+    case COSINE -&gt; cosine(a, b);
+    case DOT -&gt; dot(a, b);
+    case EUCLIDEAN -&gt; euclidean(a, b);
+};   <span class="c">// no default needed: the compiler knows all constants are covered</span></code></pre></div>
+      </div>
+      <h3 id="sealed">Sealed interfaces: closed sums of records</h3>
+      <p>A sealed interface lists its permitted implementations. Combined with records, it models "one of these
+        shapes" precisely. The bootcamp does not need one yet, but agent state machines in later labs do; here is
+        the pattern you will use (illustrative, not in the repository):</p>
+      <pre><code>sealed interface Route permits Retrieve, Answer, Refuse { }
+record Retrieve(String query) implements Route { }
+record Answer(String text) implements Route { }
+record Refuse(String reason) implements Route { }
+
+String describe(Route route) {
+    return switch (route) {                       <span class="c">// exhaustive over the sealed hierarchy</span>
+        case Retrieve r -&gt; "search for " + r.query();
+        case Answer a when a.text().isBlank() -&gt; "empty answer";   <span class="c">// guarded pattern</span>
+        case Answer a -&gt; a.text();
+        case Refuse(String reason) -&gt; "refused: " + reason;        <span class="c">// record deconstruction pattern</span>
+    };
+}</code></pre>
+      <h3 id="instanceof-patterns">Type patterns with <code>instanceof</code></h3>
+      <p>The Spring AI adapter walks an exception's cause chain and binds a typed variable in the same expression -
+        no cast, no second variable:</p>
+      <pre><code><span class="c">// java/.../infrastructure/llm/SpringAiLlmClient.java</span>
+static LlmException translate(Throwable error) {
+    for (Throwable t = error; t != null; t = t.getCause()) {
+        if (t instanceof LlmException domainError) {
+            return domainError;
+        }
+        if (t instanceof OpenAIServiceException http) {
+            String message = "provider returned HTTP " + http.statusCode();
+            return TRANSIENT_STATUS.contains(http.statusCode())
+                    ? new TransientLlmException(message, error)
+                    : new LlmException(message, error);
+        }
+        if (t instanceof OpenAIIoException || t instanceof OpenAIRetryableException
+                || t instanceof IOException || t instanceof TimeoutException) {
+            return new TransientLlmException("provider unreachable: " + t.getMessage(), error);
+        }
+    }
+    return new LlmException("provider error: " + error.getMessage(), error);
+}</code></pre>
+
+      <h2 id="generics-functional">Generics and functional interfaces</h2>
+      <h3 id="generics">Generic methods and generic records</h3>
+      <p><code>Retrier</code> can retry <em>any</em> operation, so its <code>execute</code> method is generic in the
+        result type <code>T</code>. The result is wrapped in a generic record that also reports how many attempts were
+        used. Java generics are checked at compile time and <em>erased</em> at runtime (the JVM sees
+        <code>Object</code>) - the price of backward compatibility, and the reason you cannot write
+        <code>new T()</code>.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># PEP 695 type parameter syntax (Python 3.12+)</span>
+async def retry_async[T](
+    operation: Callable[[], Awaitable[T]],
+    policy: RetryPolicy,
+    *,
+    sleep: Sleep = asyncio.sleep,
+    rng: random.Random | None = None,
+) -&gt; tuple[T, int]:
+    ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// java/.../domain/service/Retrier.java</span>
+public record Attempted&lt;T&gt;(T value, int attempts) {
+}
+
+public &lt;T&gt; Attempted&lt;T&gt; execute(Supplier&lt;T&gt; operation) {
+    int attempt = 1;
+    while (true) {
+        try {
+            return new Attempted&lt;&gt;(operation.get(), attempt);
+        } catch (TransientLlmException e) {
+            if (attempt &gt;= policy.maxAttempts()) {
+                throw new RetryExhaustedException(attempt, e);
+            }
+            pause(policy.backoff(attempt, random.get()));
+            attempt++;
+        }
+    }
+}</code></pre></div>
+      </div>
+      <div class="callout theory">
+        <strong>Variance in one sentence: PECS</strong>
+        <p>"Producer <code>extends</code>, consumer <code>super</code>." A method that only <em>reads</em> Ts from a
+          list should accept <code>List&lt;? extends T&gt;</code>; one that only <em>writes</em> Ts should accept
+          <code>List&lt;? super T&gt;</code>. Java generics are invariant by default
+          (<code>List&lt;Integer&gt;</code> is not a <code>List&lt;Number&gt;</code>), which is what makes them sound.</p>
+      </div>
+      <h3 id="functional-interfaces">Functional interfaces as seams for testing</h3>
+      <p>A functional interface has exactly one abstract method, so any lambda or method reference with a matching
+        signature implements it. <code>Retrier</code> needs to sleep and to draw random numbers - two things that make
+        tests slow and nondeterministic. Both are injected:</p>
+      <pre><code>@FunctionalInterface
+public interface Sleeper {
+    void sleep(Duration duration) throws InterruptedException;
+}
+
+public Retrier(RetryPolicy policy) {
+    this(policy, Thread::sleep, ThreadLocalRandom::current);     <span class="c">// production defaults</span>
+}
+
+public Retrier(RetryPolicy policy, Sleeper sleeper, Supplier&lt;RandomGenerator&gt; random) { ... }</code></pre>
+      <p>In <code>RetrierTest</code> the sleeper is <code>sleeps::add</code> (record the delays, never block) and the
+        random source is a seeded <code>SplittableRandom</code>. <code>Supplier&lt;RandomGenerator&gt;</code> rather
+        than a single <code>RandomGenerator</code> matters in production: <code>ThreadLocalRandom::current</code>
+        returns the calling thread's own generator, so many virtual threads never contend on one shared
+        instance. The Python version injects <code>sleep</code> the same way (<code>RecordingSleep</code> in
+        <code>tests/unit/test_retry.py</code>).</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>JDK interface</th><th>Shape</th><th>Python analogue</th></tr></thead>
+          <tbody>
+            <tr><td><code>Supplier&lt;T&gt;</code></td><td><code>() -&gt; T</code></td><td><code>Callable[[], T]</code></td></tr>
+            <tr><td><code>Function&lt;T,R&gt;</code></td><td><code>T -&gt; R</code></td><td><code>Callable[[T], R]</code></td></tr>
+            <tr><td><code>Consumer&lt;T&gt;</code></td><td><code>T -&gt; void</code></td><td><code>Callable[[T], None]</code></td></tr>
+            <tr><td><code>Predicate&lt;T&gt;</code></td><td><code>T -&gt; boolean</code></td><td><code>Callable[[T], bool]</code></td></tr>
+            <tr><td><code>Callable&lt;V&gt;</code></td><td><code>() -&gt; V</code>, may throw checked exceptions</td><td>-</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="streams">Streams, collectors and Optional</h2>
+      <p>A <code>Stream</code> is a lazy pipeline over a source: intermediate operations (<code>map</code>,
+        <code>filter</code>) build the pipeline, a terminal operation (<code>toList</code>, <code>reduce</code>,
+        <code>collect</code>) runs it once. Streams are not data structures and cannot be reused.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># api/routes/chat.py</span>
+results = await service.run(body.messages, body.max_concurrency)
+return BatchChatResponse(results=[BatchItem.from_domain(r) for r in results])</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// api/ChatController.java</span>
+return new BatchChatResponse(batchChatService.run(request.messages(), request.maxConcurrency())
+        .stream().map(BatchItem::from).toList());
+
+<span class="c">// api/dto/MathDtos.java - unboxing List&lt;Double&gt; into a primitive double[]</span>
+public static double[] toArray(List&lt;Double&gt; values) {
+    return values.stream().mapToDouble(Double::doubleValue).toArray();
+}</code></pre></div>
+      </div>
+      <p>Primitive streams (<code>IntStream</code>, <code>DoubleStream</code>) avoid boxing every number into an
+        object - important for numeric code, see <a href="08-numerics-tensors.html">chapter 8</a>. The fake LLM builds
+        its streamed chunks with <code>IntStream.rangeClosed(0, last).mapToObj(...)</code>, and
+        <code>BootstrapStatistics</code> uses <code>Arrays.stream(values).average().orElseThrow()</code>:
+        <code>average()</code> returns an <code>OptionalDouble</code> because the mean of an empty array is undefined.</p>
+      <div class="callout tip">
+        <strong>How to use <code>Optional</code> well</strong>
+        <p>Use <code>Optional</code> as a <em>return type</em> to say "there may be no value" (e.g.
+          <code>headers.firstValue("content-type").orElse("")</code> in the BDD <code>ApiClient</code>). Do not use it
+          for fields, parameters or collections, and never call <code>get()</code> without a check; prefer
+          <code>orElse</code>, <code>orElseThrow</code>, <code>map</code>.</p>
+      </div>
+
+      <h2 id="exceptions">Designing exceptions for a service</h2>
+      <p>Java distinguishes <em>checked</em> exceptions (must be declared or caught) from <em>unchecked</em> ones
+        (<code>RuntimeException</code> subclasses). Modern frameworks, including Spring, use unchecked exceptions for
+        failures callers usually cannot fix locally: checked exceptions do not compose with lambdas and streams, and
+        they leak implementation details through every signature. The bootcamp's domain hierarchy is unchecked and
+        mirrors the Python one exactly:</p>
+      <div class="diagram">RuntimeException
+ ├── DomainValidationException      → 422 Invalid request
+ └── LlmException                   → 502 LLM provider error   (permanent: bad key, bad model)
+      ├── TransientLlmException     → 503 LLM provider unavailable (timeout, 429, 5xx - retry may help)
+      └── RetryExhaustedException   → 503 (carries attempts())</div>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># domain/errors.py</span>
+class RetryExhaustedError(LlmError):
+    """A transient failure persisted after every allowed attempt (HTTP 503)."""
+
+    def __init__(self, attempts: int, cause: Exception) -&gt; None:
+        super().__init__(f"gave up after {attempts} attempts: {cause}")
+        self.attempts = attempts</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// domain/error/RetryExhaustedException.java</span>
+public class RetryExhaustedException extends LlmException {
+
+    private final int attempts;
+
+    public RetryExhaustedException(int attempts, Throwable cause) {
+        super("gave up after %d attempts: %s".formatted(attempts, cause.getMessage()), cause);
+        this.attempts = attempts;
+    }
+
+    public int attempts() {
+        return attempts;
+    }
+}</code></pre></div>
+      </div>
+      <p>Three design rules are visible here:</p>
+      <ol>
+        <li><strong>Classify by what the caller should do</strong>, not by where the error came from. "Transient" means
+          "retrying may help"; that single bit drives the <code>Retrier</code> and the 502-vs-503 decision.</li>
+        <li><strong>Always keep the cause.</strong> <code>super(message, cause)</code> preserves the vendor stack trace
+          for logs, while the message stays safe to show to clients.</li>
+        <li><strong>Translate at the boundary.</strong> Only <code>SpringAiLlmClient</code> knows about
+          <code>com.openai.errors.*</code>; everything else sees domain exceptions. Swapping the vendor SDK touches one file.</li>
+      </ol>
+      <div class="callout warning">
+        <strong>Never swallow <code>InterruptedException</code></strong>
+        <p>Interruption is how Java cancels a thread. If you catch it, restore the flag with
+          <code>Thread.currentThread().interrupt()</code> before converting it, as <code>Retrier.pause</code> and
+          <code>BatchChatService.await</code> do. Otherwise cancellation of a request silently stops working.</p>
+      </div>
+
+      <h2 id="maven">Maven: the build as a declarative model</h2>
+      <p>Maven describes <em>what</em> the project is (coordinates, dependencies, resources), and a fixed
+        <em>lifecycle</em> decides how to build it. That predictability is why every Java CI system can build any Maven
+        project with <code>mvn -B verify</code>.</p>
+      <h3 id="pom-anatomy">POM anatomy</h3>
+      <pre><code>&lt;parent&gt;                                         <span class="c">&lt;!-- inherit plugin config + dependency versions --&gt;</span>
+    &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+    &lt;artifactId&gt;spring-boot-starter-parent&lt;/artifactId&gt;
+    &lt;version&gt;4.2.1&lt;/version&gt;
+&lt;/parent&gt;
+
+&lt;groupId&gt;com.ragcourse&lt;/groupId&gt;                  <span class="c">&lt;!-- coordinates: groupId:artifactId:version --&gt;</span>
+&lt;artifactId&gt;bootcamp-java&lt;/artifactId&gt;
+&lt;version&gt;0.1.0&lt;/version&gt;
+
+&lt;properties&gt;
+    &lt;java.version&gt;21&lt;/java.version&gt;
+    &lt;spring-ai.version&gt;2.1.1&lt;/spring-ai.version&gt;
+    &lt;cucumber.version&gt;8.1.0&lt;/cucumber.version&gt;
+    &lt;shared.features.dir&gt;${project.basedir}/../shared/features&lt;/shared.features.dir&gt;
+&lt;/properties&gt;
+
+&lt;dependencyManagement&gt;                           <span class="c">&lt;!-- BOMs: pin versions of whole families --&gt;</span>
+    &lt;dependencies&gt;
+        &lt;dependency&gt;
+            &lt;groupId&gt;org.springframework.ai&lt;/groupId&gt;
+            &lt;artifactId&gt;spring-ai-bom&lt;/artifactId&gt;
+            &lt;version&gt;${spring-ai.version}&lt;/version&gt;
+            &lt;type&gt;pom&lt;/type&gt;
+            &lt;scope&gt;import&lt;/scope&gt;
+        &lt;/dependency&gt;
+        <span class="c">&lt;!-- ... io.cucumber:cucumber-bom:${cucumber.version} the same way --&gt;</span>
+    &lt;/dependencies&gt;
+&lt;/dependencyManagement&gt;</code></pre>
+      <div class="callout theory">
+        <strong>Why BOMs exist: the diamond-dependency problem</strong>
+        <p>If Spring AI needs <code>jackson-databind</code> 3.1 and Cucumber pulls 3.0, Maven's "nearest wins" rule
+          picks one version for the whole classpath - possibly one a library was never tested with. A
+          <em>Bill of Materials</em> is a POM that only declares a mutually compatible set of versions. Importing it
+          (<code>&lt;scope&gt;import&lt;/scope&gt;</code>) lets you omit <code>&lt;version&gt;</code> on every member
+          dependency. The parent POM does the same for everything Spring Boot manages (Tomcat, Jackson, JUnit,
+          Mockito, AssertJ...). This is why the bootcamp's dependency list has <em>no version numbers</em>.</p>
+      </div>
+      <h3 id="scopes">Dependency scopes</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Scope</th><th>Compile</th><th>Test</th><th>Packaged in the jar</th><th>Bootcamp example</th></tr></thead>
+          <tbody>
+            <tr><td><code>compile</code> (default)</td><td>yes</td><td>yes</td><td>yes</td><td><code>spring-boot-starter-webmvc</code>, <code>spring-ai-starter-model-openai</code></td></tr>
+            <tr><td><code>test</code></td><td>no</td><td>yes</td><td>no</td><td><code>spring-boot-starter-test</code>, <code>cucumber-java</code>, <code>junit-platform-suite</code></td></tr>
+            <tr><td><code>optional</code> flag</td><td>yes</td><td>yes</td><td>not transitive</td><td><code>spring-boot-configuration-processor</code> (generates property metadata for IDEs)</td></tr>
+            <tr><td><code>runtime</code></td><td>no</td><td>yes</td><td>yes</td><td>JDBC drivers (later labs)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="lifecycle">The build lifecycle</h3>
+      <div class="diagram">validate → compile → test-compile → test → package → verify → install → deploy
+            │                          │         │          │
+            javac src/main/java        surefire  jar +      checks after
+                                       runs      repackage  packaging
+                                       JUnit +   (spring-boot-maven-plugin
+                                       Cucumber  makes it executable)</div>
+      <p>Invoking a phase runs <em>every earlier phase</em>. So <code>mvn verify</code> compiles, runs all 72 tests
+        (unit, MockMvc, contract, Cucumber) and builds <code>target/bootcamp-java.jar</code>. The Dockerfile runs
+        <code>mvn package -DskipTests</code> because CI has already run the tests before images are built.</p>
+      <h3 id="shared-features">Pulling the shared Gherkin features onto the classpath</h3>
+      <p>The feature files live <em>outside</em> the Java project, in <code>../shared/features</code>, so Python and
+        Java read the very same files. Maven copies them into <code>target/test-classes/features</code> during the
+        <code>process-test-resources</code> phase:</p>
+      <pre><code>&lt;testResources&gt;
+    &lt;testResource&gt;
+        &lt;directory&gt;src/test/resources&lt;/directory&gt;
+    &lt;/testResource&gt;
+    &lt;testResource&gt;
+        &lt;directory&gt;${shared.features.dir}&lt;/directory&gt;
+        &lt;targetPath&gt;features&lt;/targetPath&gt;
+    &lt;/testResource&gt;
+&lt;/testResources&gt;</code></pre>
+      <p>The Cucumber suite then selects them with <code>@SelectClasspathResource("features")</code>. Declaring
+        <code>src/test/resources</code> again is required: overriding <code>&lt;testResources&gt;</code> replaces the
+        default list rather than appending to it.</p>
+      <h3 id="project-tree">The Java project tree</h3>
+      <div class="diagram">java/
+├── pom.xml
+├── Dockerfile
+└── src/
+    ├── main/
+    │   ├── java/com/ragcourse/bootcamp/
+    │   │   ├── BootcampApplication.java        @SpringBootApplication entry point
+    │   │   ├── config/                         BootcampProperties, LlmConfiguration, ServiceConfiguration
+    │   │   ├── domain/                         NO Spring imports below this line
+    │   │   │   ├── model/                      ChatPrompt, ChatReply, BatchItemResult, SimilarityMetric, ...
+    │   │   │   ├── port/                       LlmClient (interface)
+    │   │   │   ├── error/                      DomainValidationException, LlmException, ...
+    │   │   │   └── service/                    ChatService, BatchChatService, Retrier, RetryPolicy,
+    │   │   │                                   VectorMath, BootstrapStatistics
+    │   │   ├── infrastructure/llm/             FakeLlmClient, SpringAiLlmClient
+    │   │   └── api/                            ChatController, VectorController, StatisticsController
+    │   │       ├── dto/                        ChatDtos, MathDtos
+    │   │       ├── error/                      ApiExceptionHandler
+    │   │       └── filter/                     RequestIdFilter
+    │   └── resources/application.yml
+    └── test/
+        ├── java/com/ragcourse/bootcamp/
+        │   ├── domain/service/                 unit tests (no Spring)
+        │   ├── infrastructure/llm/             adapter tests
+        │   ├── api/                            ApiTest, ProviderErrorMappingTest, OpenApiContractTest
+        │   └── bdd/                            Cucumber runner, steps/, support/
+        └── resources/application-test.yml</div>
+
+      <h2 id="jackson">JSON with Jackson 3 in Spring Boot 4</h2>
+      <p>Spring Boot 4 moved to <strong>Jackson 3</strong>, whose core packages were renamed from
+        <code>com.fasterxml.jackson.*</code> to <code>tools.jackson.*</code> (e.g.
+        <code>tools.jackson.databind.json.JsonMapper</code>, <code>tools.jackson.databind.JsonNode</code>). The
+        <em>annotations</em> artifact deliberately kept its old package, so DTOs still import
+        <code>com.fasterxml.jackson.annotation.JsonProperty</code>. Jackson 3 also made its exceptions unchecked
+        (<code>JacksonException</code> extends <code>RuntimeException</code>), which is why the BDD
+        <code>ApiClient</code> can call <code>mapper.readTree(body)</code> inside a lambda without a
+        <code>try</code>. Some libraries (the OpenAI SDK) still bring Jackson 2 transitively; the two coexist because
+        their packages differ.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Purpose</th><th>Import in this code base</th></tr></thead>
+          <tbody>
+            <tr><td>Rename a JSON property</td><td><code>com.fasterxml.jackson.annotation.JsonProperty</code></td></tr>
+            <tr><td>Parse / write JSON in tests</td><td><code>tools.jackson.databind.json.JsonMapper</code> (injected Spring bean)</td></tr>
+            <tr><td>Tree model</td><td><code>tools.jackson.databind.JsonNode</code> - <code>asString()</code>, <code>asInt()</code>, <code>asDouble()</code>, <code>isNull()</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="spring-boot">Spring Boot essentials</h2>
+      <h3 id="auto-configuration">Starters and auto-configuration</h3>
+      <p>A <em>starter</em> is a dependency bundle for one capability. <code>spring-boot-starter-webmvc</code> brings
+        Spring MVC, embedded Tomcat and Jackson; <code>spring-ai-starter-model-openai</code> brings Spring AI's chat
+        client and the OpenAI model. <em>Auto-configuration</em> then creates beans conditionally: "if Spring MVC is on
+        the classpath and you have not defined your own <code>DispatcherServlet</code>, create one". Conditions such as
+        <code>@ConditionalOnClass</code>, <code>@ConditionalOnMissingBean</code> and
+        <code>@ConditionalOnProperty</code> make it overridable. The bootcamp uses the same mechanism for its own
+        adapter choice:</p>
+      <pre><code><span class="c">// config/LlmConfiguration.java</span>
+@Bean
+@ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "fake", matchIfMissing = true)
+LlmClient fakeLlmClient() {
+    return new FakeLlmClient();
+}
+
+@Bean
+@ConditionalOnProperty(prefix = "bootcamp.llm", name = "provider", havingValue = "openai")
+LlmClient springAiLlmClient(ChatClient.Builder chatClientBuilder, BootcampProperties properties) {
+    return new SpringAiLlmClient(chatClientBuilder.build(), "openai", properties.llm().model());
+}</code></pre>
+      <div class="callout tip">
+        <strong>Debugging auto-configuration</strong>
+        <p>Start the app with <code>--debug</code> (or <code>debug=true</code>) to print the <em>condition evaluation
+          report</em>: every auto-configuration, whether it matched, and why.</p>
+      </div>
+      <h3 id="configuration-properties">Typed configuration with records</h3>
+      <p><code>@ConfigurationProperties</code> binds a prefix of the environment (YAML, env vars, command-line flags)
+        onto a record. <code>@DefaultValue</code> supplies defaults; on a nested record parameter with no value it
+        means "construct the nested record with its own defaults". <code>@Validated</code> plus Bean Validation
+        annotations make the application <em>fail at startup</em> on bad configuration instead of at the first request.</p>
+      <div class="code-tabs">
+        <div class="tab-buttons"><button data-lang="python">Python</button><button data-lang="java">Java</button></div>
+        <div class="tab-panel active track-python" data-lang="python"><pre><code><span class="c"># core/config.py - pydantic-settings</span>
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="BOOTCAMP_", env_file=".env", extra="ignore")
+
+    llm_provider: Literal["fake", "openai"] = "fake"
+    batch_max_concurrency: int = Field(default=4, ge=1, le=64)
+    retry_max_attempts: int = Field(default=3, ge=1, le=10)
+    retry_base_delay_seconds: float = Field(default=0.05, ge=0)
+    ...</code></pre></div>
+        <div class="tab-panel track-java" data-lang="java"><pre><code><span class="c">// config/BootcampProperties.java</span>
+@Validated
+@ConfigurationProperties(prefix = "bootcamp")
+public record BootcampProperties(
+        @DefaultValue @Valid Llm llm,
+        @DefaultValue @Valid Batch batch,
+        @DefaultValue @Valid Retry retry) {
+
+    public enum Provider { FAKE, OPENAI }
+
+    public record Llm(@DefaultValue("fake") Provider provider, @DefaultValue("llama3.2") @NotBlank String model) {
+    }
+
+    public record Batch(@DefaultValue("4") @Min(1) @Max(64) int maxConcurrency) {
+    }
+
+    public record Retry(
+            @DefaultValue("3") @Min(1) @Max(10) int maxAttempts,
+            @DefaultValue("0.05") @DecimalMin("0.0") double baseDelaySeconds,
+            @DefaultValue("2.0") @DecimalMin("0.0") double maxDelaySeconds) {
+
+        public Duration baseDelay() {
+            return Duration.ofNanos(Math.round(baseDelaySeconds * 1e9));
+        }
+        ...
+    }
+}</code></pre></div>
+      </div>
+      <p>The records are discovered by <code>@ConfigurationPropertiesScan</code> on <code>BootcampApplication</code>.
+        Environment variables reach them through placeholders in <code>application.yml</code>, which keeps the
+        variable names <em>identical</em> to the Python track:</p>
+      <pre><code>bootcamp:
+  llm:
+    provider: ${BOOTCAMP_LLM_PROVIDER:fake}
+    model: ${BOOTCAMP_LLM_MODEL:llama3.2}
+  batch:
+    max-concurrency: ${BOOTCAMP_BATCH_MAX_CONCURRENCY:4}
+  retry:
+    max-attempts: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:3}
+    base-delay-seconds: ${BOOTCAMP_RETRY_BASE_DELAY_SECONDS:0.05}
+    max-delay-seconds: ${BOOTCAMP_RETRY_MAX_DELAY_SECONDS:2.0}</code></pre>
+      <div class="callout warning">
+        <strong>Why explicit placeholders instead of relaxed binding?</strong>
+        <p>Spring's relaxed binding maps <code>BOOTCAMP_RETRY_MAXATTEMPTS</code> to <code>bootcamp.retry.max-attempts</code>,
+          because in environment variables an underscore means "dot" and dashes are dropped. The Python-style name
+          <code>BOOTCAMP_RETRY_MAX_ATTEMPTS</code> would instead mean <code>bootcamp.retry.max.attempts</code> and bind
+          to nothing. The <code>${VAR:default}</code> placeholders make the shared names work and document them in one place.</p>
+      </div>
+      <h3 id="profiles">Profiles</h3>
+      <p>A profile is a named overlay of configuration. Tests annotated with <code>@ActiveProfiles("test")</code> load
+        <code>src/test/resources/application-test.yml</code> on top of <code>application.yml</code>: the fake LLM, zero
+        retry delay, and human-readable logs instead of JSON.</p>
+      <pre><code><span class="c"># application-test.yml</span>
+bootcamp:
+  llm:
+    provider: fake
+  retry:
+    base-delay-seconds: 0.0
+
+logging:
+  structured:
+    format:
+      console: ""
+  level:
+    root: WARN</code></pre>
+      <h3 id="composition-root">Keeping Spring out of the domain</h3>
+      <p>None of the classes under <code>domain/</code> carries <code>@Service</code> or <code>@Component</code>. They
+        are plain Java, wired explicitly in <code>ServiceConfiguration</code> - the <em>composition root</em>. The domain
+        compiles and unit-tests without starting a Spring context (the domain tests run in milliseconds), and the
+        architecture rule "the domain depends on nothing" is visible in the imports. <a href="09-architecture.html">Chapter 9</a>
+        develops this in depth.</p>
+      <pre><code>@Configuration(proxyBeanMethods = false)
+public class ServiceConfiguration {
+
+    @Bean
+    BatchChatService batchChatService(LlmClient llm, BootcampProperties properties) {
+        BootcampProperties.Retry retry = properties.retry();
+        RetryPolicy policy = new RetryPolicy(retry.maxAttempts(), retry.baseDelay(), retry.maxDelay());
+        return new BatchChatService(llm, new Retrier(policy), properties.batch().maxConcurrency());
+    }
+    ...
+}</code></pre>
+
+      <h2 id="run-it">Run it</h2>
+      <pre><code>cd modules/00-bootcamp/java
+mvn -B verify                                   # all tests + executable jar
+java -jar target/bootcamp-java.jar              # http://localhost:8080
+BOOTCAMP_LLM_PROVIDER=openai BOOTCAMP_LLM_MODEL=llama3.2 java -jar target/bootcamp-java.jar   # talk to Ollama
+mvn -B test -Dtest=VectorMathTest               # one test class</code></pre>
+
+      <section class="check">
+        <h2 id="check">Check your understanding</h2>
+        <details><summary>Why does <code>ChatPrompt</code> validate in a compact constructor instead of in the controller?</summary>
+          <p>Because the invariant ("message is never null") belongs to the type. Every code path that creates a
+            <code>ChatPrompt</code> - controller, batch service, tests - goes through the constructor, so an invalid
+            instance cannot exist anywhere. Controller validation (<code>@NotBlank</code>) is about HTTP input and
+            produces a 422; the constructor check is a last line of defence for programming errors.</p></details>
+        <details><summary>What happens if you add <code>MANHATTAN</code> to <code>SimilarityMetric</code>?</summary>
+          <p><code>VectorMath.similarity</code> no longer compiles, because its <code>switch</code> expression must be
+            exhaustive. You are forced to implement the new metric. (The API would also keep rejecting
+            <code>"manhattan"</code> until you update the <code>@Pattern</code> on <code>SimilarityRequest</code> and the
+            shared OpenAPI enum.)</p></details>
+        <details><summary>Why does <code>Retrier</code> take a <code>Supplier&lt;RandomGenerator&gt;</code> instead of a <code>RandomGenerator</code>?</summary>
+          <p>So that each call can obtain the current thread's generator (<code>ThreadLocalRandom::current</code>) in
+            production - no contention across many concurrent virtual threads - while tests inject a seeded,
+            deterministic generator.</p></details>
+        <details><summary>A record has a <code>List&lt;String&gt;</code> component. Is it immutable?</summary>
+          <p>Only shallowly. The reference cannot change, but the list may be mutable and shared with the caller. Copy it
+            in the compact constructor with <code>List.copyOf(...)</code> to make the record truly immutable.</p></details>
+        <details><summary>Why are there almost no <code>&lt;version&gt;</code> tags in the bootcamp POM?</summary>
+          <p>Versions come from the Spring Boot parent POM and the imported Spring AI and Cucumber BOMs. These declare a
+            tested-compatible set of versions, which avoids diamond-dependency conflicts and makes upgrades a one-line change.</p></details>
+        <details><summary>Which Maven phase runs the Cucumber scenarios, and why does <code>mvn verify</code> include it?</summary>
+          <p>The <code>test</code> phase (Surefire runs the JUnit Platform, including the Cucumber engine via the
+            <code>@Suite</code> runner). Invoking a phase runs all earlier phases, and <code>test</code> precedes
+            <code>package</code> and <code>verify</code>.</p></details>
+        <details><summary>Why does a DTO import <code>com.fasterxml.jackson.annotation.JsonProperty</code> although Boot 4 uses Jackson 3?</summary>
+          <p>Jackson 3 renamed its core packages to <code>tools.jackson.*</code> but kept the annotations module in
+            <code>com.fasterxml.jackson.annotation</code> so annotated model classes work with both major versions.</p></details>
+        <details><summary>The environment variable <code>BOOTCAMP_RETRY_MAX_ATTEMPTS=5</code> is set. How does it reach <code>BootcampProperties</code>?</summary>
+          <p>Through the placeholder <code>max-attempts: ${BOOTCAMP_RETRY_MAX_ATTEMPTS:3}</code> in
+            <code>application.yml</code>. Relaxed binding alone would not map it, because the underscores inside
+            "MAX_ATTEMPTS" would be read as property separators.</p></details>
+      </section>
+
+      <h2 id="further-reading">Further reading</h2>
+      <ul>
+        <li>Joshua Bloch, <em>Effective Java</em>, 3rd ed., Addison-Wesley, 2018 - items on immutability, exceptions and generics.</li>
+        <li>JEP 395: Records; JEP 409: Sealed Classes; JEP 441: Pattern Matching for switch; JEP 440: Record Patterns - <a href="https://openjdk.org/jeps/0">openjdk.org/jeps</a>.</li>
+        <li>Brian Goetz, "Data-Oriented Programming in Java", InfoQ, 2022.</li>
+        <li><a href="https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html">Maven: Introduction to the Build Lifecycle</a> and <a href="https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html">Dependency Mechanism</a>.</li>
+        <li><a href="https://docs.spring.io/spring-boot/reference/">Spring Boot Reference Documentation</a> - "Externalized Configuration" and "Auto-configuration".</li>
+        <li><a href="https://docs.spring.io/spring-ai/reference/">Spring AI Reference Documentation</a>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a class="prev" href="03-python-essentials.html"><small>Previous chapter</small>3. Modern Python essentials</a>
+        <a class="next" href="05-concurrency.html"><small>Next chapter</small>5. Concurrency &amp; resilience</a>
+      </nav>
+    </main>
+  </div>
+
+  <footer class="site-footer">RAG &amp; AI Agents - a research-scientist-level course in Python and Java.</footer>
+</body>
+</html>
