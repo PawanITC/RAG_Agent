@@ -3,6 +3,7 @@
 
 > **Course code (suggested):** CS-7xx · **Level:** Advanced graduate / professional research
 > **Duration:** 16 weeks (≈ 3 h lecture + 3 h lab per week) · **Format:** Lectures, paper seminars, labs, research project
+> **Languages:** Every concept is taught and implemented in **both Python and Java**
 
 ---
 
@@ -12,16 +13,18 @@
 2. [Prerequisites](#2-prerequisites)
 3. [Learning Outcomes](#3-learning-outcomes)
 4. [Course Structure at a Glance](#4-course-structure-at-a-glance)
-5. [Part I — Foundations](#part-i--foundations)
-6. [Part II — Retrieval-Augmented Generation](#part-ii--retrieval-augmented-generation)
-7. [Part III — AI Agents](#part-iii--ai-agents)
-8. [Part IV — Rigor, Safety & Production](#part-iv--rigor-safety--production)
-9. [Capstone Research Project](#capstone-research-project)
-10. [Assessment & Grading](#assessment--grading)
-11. [16-Week Schedule](#16-week-schedule)
-12. [Core Textbooks & Reference Material](#core-textbooks--reference-material)
-13. [Lab Environment & Tooling](#lab-environment--tooling)
-14. [Course Policies](#course-policies)
+5. [Dual-Language Approach: Python & Java](#5-dual-language-approach-python--java)
+6. [Module 0 — Language & Tooling Bootcamp](#module-0--language--tooling-bootcamp)
+7. [Part I — Foundations](#part-i--foundations)
+8. [Part II — Retrieval-Augmented Generation](#part-ii--retrieval-augmented-generation)
+9. [Part III — AI Agents](#part-iii--ai-agents)
+10. [Part IV — Rigor, Safety & Production](#part-iv--rigor-safety--production)
+11. [Capstone Research Project](#capstone-research-project)
+12. [Assessment & Grading](#assessment--grading)
+13. [16-Week Schedule](#16-week-schedule)
+14. [Core Textbooks & Reference Material](#core-textbooks--reference-material)
+15. [Lab Environment & Tooling](#lab-environment--tooling)
+16. [Course Policies](#course-policies)
 
 ---
 
@@ -47,6 +50,9 @@ evaluations, and conduct an original research project of publishable quality.
 2. *Measure everything* — no claim without an evaluation, a baseline, an ablation, and error bars.
 3. *Read the papers* — each module is anchored in seminal and state-of-the-art publications.
 4. *Systems thinking* — latency, cost, reliability, and safety are first-class research concerns.
+5. *Two ecosystems, one science* — every algorithm is implemented in Python (the research
+   ecosystem) and Java (the enterprise ecosystem), so students understand the concept
+   independently of any one language or library.
 
 ---
 
@@ -54,14 +60,16 @@ evaluations, and conduct an original research project of publishable quality.
 
 | Area | Expected level |
 |---|---|
-| Programming | Fluent Python; comfortable with async code, typing, testing, Git |
+| Programming — Python | Fluent Python; comfortable with async code, type hints, testing, virtual environments |
+| Programming — Java | Working knowledge of Java 17+ (classes, interfaces, generics, collections, streams, exceptions) and Maven or Gradle; Java 21 features are taught in Module 0 |
+| Tools | Git, command line, Docker basics, REST/JSON |
 | Machine learning | Supervised learning, loss functions, optimization (SGD/Adam), overfitting, regularization |
 | Deep learning | PyTorch; MLPs, backprop, attention basics |
 | Mathematics | Linear algebra (vector spaces, SVD, norms), probability & statistics (Bayes, MLE, hypothesis tests), basic information theory |
 | NLP (recommended) | Tokenization, language modeling, sequence-to-sequence models |
 
-**Module 0 (self-study, Week 0):** Refresher pack — linear algebra for embeddings, probability for
-IR, PyTorch crash course, statistics for experiments (confidence intervals, bootstrap, paired tests).
+**Module 0 (Week 0):** Math and statistics refresher plus a two-track language and tooling
+bootcamp; see [Module 0](#module-0--language--tooling-bootcamp).
 
 ---
 
@@ -85,6 +93,9 @@ By the end of this course, students will be able to:
 8. **Deploy** systems with observability, cost/latency budgets, and continuous evaluation.
 9. **Conduct** original research: formulate hypotheses, run controlled experiments, and write a
    conference-style paper.
+10. **Implement and port** every core component in both Python and Java, choose the right
+    ecosystem for research vs production, and build systems where Python and Java components
+    interoperate (MCP, A2A, REST/gRPC, ONNX).
 
 ---
 
@@ -98,7 +109,99 @@ By the end of this course, students will be able to:
 | **IV. Rigor, Safety & Production** | 19 – 22 | Agent evaluation, security & alignment, LLMOps, research methodology |
 | **Capstone** | — | Original research project + paper + defense |
 
-Each module contains: **Learning objectives · Topics · Key readings · Lab · Discussion questions**.
+Each module contains: **Learning objectives · Topics · Key readings · Lab (shared spec + Python
+track + Java track) · Exercises (Python, Java, cross-language) · Discussion questions**.
+
+---
+
+## 5. Dual-Language Approach: Python & Java
+
+### Why both languages?
+
+| | Python | Java |
+|---|---|---|
+| Role in the field | The research language: model training, experiments, most papers and reference code | The enterprise language: large production backends, search infrastructure (Lucene, Elasticsearch, OpenSearch, Solr), regulated industries |
+| Strengths for this course | PyTorch, Hugging Face, notebooks, fast prototyping, evaluation libraries | Strong typing, concurrency (virtual threads), JVM performance, mature ops tooling, Lucene's built-in BM25 and HNSW |
+| What students learn | How to *discover* and *measure* | How to *engineer* and *operate* at scale |
+
+### How every lab is structured
+
+1. **Shared specification:** a language-neutral problem statement, dataset, input/output
+   schemas (JSONL), and acceptance tests.
+2. **Step-by-step tutorial table:** each step shows the Python implementation path and the Java
+   implementation path side by side.
+3. **From scratch first, libraries second:** in both languages, students build the core
+   algorithm by hand before using a library or framework.
+4. **Exercises:** Python-specific, Java-specific, and a **cross-language exercise** (a parity
+   test, a benchmark comparison, or interoperability between the two).
+5. **Shared evaluation:** both tracks write results in the same formats (TREC run files, JSONL
+   predictions, CSV metrics), so one evaluation harness grades both, and each track can be
+   evaluated against the other.
+
+### Parity rules
+
+- **Functional parity:** both implementations pass the same acceptance tests.
+- **Numerical parity:** where deterministic (tokenization, BM25 scores, embeddings from the same
+  ONNX model), outputs must match within a stated tolerance. "Golden files" are provided.
+- **Honest asymmetry:** model *training* (Modules 1, 2, 10, 18) is far more mature in Python.
+  In those modules the Java track trains small models with DJL where practical, and otherwise
+  focuses on what Java teams do in industry: data pipelines, serving exported models (ONNX /
+  DJL), environments, and reward services that a Python trainer consumes.
+
+### Ecosystem map
+
+| Concern | Python | Java |
+|---|---|---|
+| Build & environment | uv / pip / Poetry, venv | Maven or Gradle, JDK 21+ (LTS) |
+| Numerics | NumPy, PyTorch | Plain arrays + Vector API (incubator), DJL NDArray, ND4J |
+| Model inference | PyTorch, Hugging Face Transformers, ONNX Runtime | DJL (Deep Java Library), ONNX Runtime Java, DJL Hugging Face tokenizers |
+| Tokenizers | tokenizers, tiktoken, SentencePiece | DJL HuggingFace tokenizers, JTokkit |
+| Training | PyTorch, sentence-transformers, PEFT, TRL | DJL training API (small models); otherwise Python-trained → ONNX export |
+| Classic ML / stats | scikit-learn, SciPy, statsmodels | Smile, Tribuo, Apache Commons Math |
+| Lexical search | rank_bm25, Pyserini, Elasticsearch/OpenSearch clients | Apache Lucene, Anserini, Elasticsearch/OpenSearch Java clients |
+| Vector search | FAISS, hnswlib | Lucene HNSW (KnnFloatVectorField), JVector |
+| Vector databases | Qdrant, Weaviate, Milvus, pgvector clients | Qdrant, Weaviate, Milvus Java clients; pgvector via JDBC |
+| Document parsing | PyMuPDF, pdfplumber, unstructured, Docling | Apache Tika, Apache PDFBox, Tabula-java, Tess4J (OCR) |
+| LLM APIs | Official vendor Python SDKs, httpx | Official vendor Java SDKs, java.net.http.HttpClient + Jackson |
+| Structured output / schemas | Pydantic | Records + Jackson + JSON-Schema generators (e.g., victools) |
+| LLM / RAG frameworks | LlamaIndex, LangChain, DSPy, Haystack | LangChain4j, Spring AI |
+| Agent frameworks | LangGraph, AutoGen, vendor agent SDKs | LangChain4j agentic workflows, Spring AI, Google ADK for Java |
+| MCP | MCP Python SDK | MCP Java SDK, Spring AI MCP starters |
+| Concurrency | asyncio | Virtual threads, CompletableFuture, structured concurrency (preview) |
+| Graphs | networkx, igraph, graspologic | JGraphT, Neo4j Java driver (+ Graph Data Science) |
+| Testing | pytest, hypothesis | JUnit 5, AssertJ, jqwik, Testcontainers |
+| Benchmarking | timeit, pytest-benchmark, Locust | JMH, Gatling |
+| Web services | FastAPI, uvicorn | Spring Boot, Quarkus, Javalin |
+| Observability | OpenTelemetry Python, Prometheus client | OpenTelemetry Java agent, Micrometer |
+| Resilience / durability | tenacity, Temporal Python SDK | Resilience4j, Temporal Java SDK |
+| Notebooks & plots | Jupyter, matplotlib | JShell, Jupyter Java kernel (IJava), XChart, or CSV export to a shared plotting notebook |
+
+---
+
+## Module 0 — Language & Tooling Bootcamp
+
+**Objectives:** Bring every student to a working level in both languages and set up the shared
+lab environment.
+
+**Topics (shared):** linear algebra for embeddings, probability for IR, statistics for
+experiments (confidence intervals, bootstrap, paired tests), Git workflow, Docker, JSONL and
+TREC formats.
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Environment | Install Python 3.11+, uv; create project with `pyproject.toml` | Install JDK 21+ LTS; create Maven/Gradle multi-module project |
+| 2. Language essentials | Type hints, dataclasses, Pydantic models, comprehensions, generators | Records, sealed interfaces, pattern matching for `switch`, `var`, streams, `Optional` |
+| 3. Concurrency | `asyncio`, `async`/`await`, `gather`, semaphores for rate limits | Virtual threads, `ExecutorService`, `CompletableFuture`, semaphores |
+| 4. HTTP & JSON | `httpx` async client; JSON with Pydantic | `java.net.http.HttpClient`; Jackson `ObjectMapper` with records |
+| 5. Numerics | NumPy vectors, matrix multiply, cosine similarity | `float[]` loops, then the Vector API (`jdk.incubator.vector`) for SIMD |
+| 6. Testing | pytest, fixtures, parametrized tests, golden-file tests | JUnit 5, `@ParameterizedTest`, AssertJ, golden-file tests |
+| 7. First LLM call | Call an LLM API with the vendor Python SDK; stream tokens | Call the same API with the vendor Java SDK; stream tokens |
+| 8. Tensor basics | PyTorch tensors, autograd | DJL NDArray; load and run an ONNX model with ONNX Runtime Java |
+
+**Exercises**
+- *Python:* Write an async client that sends 100 prompts with a concurrency limit and retries.
+- *Java:* Write the same client with virtual threads and a `Semaphore`; compare code size and throughput.
+- *Cross-language:* Both clients read `prompts.jsonl` and write `responses.jsonl` in the shared schema; one validation script checks both.
 
 ---
 
@@ -127,7 +230,21 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Rafailov et al., 2023 — *Direct Preference Optimization*
 - Ji et al., 2023 — *Survey of Hallucination in Natural Language Generation*
 
-**Lab 1:** Implement a mini-GPT in PyTorch; train on a small corpus; measure perplexity; experiment with decoding strategies; probe hallucination on out-of-distribution factual questions.
+**Lab 1 — Mini-GPT from Scratch** · *Shared assets:* small text corpus, golden tokenization file, factual probe set
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. BPE tokenizer | Implement BPE training and encoding in pure Python; compare with `tokenizers` / `tiktoken` | Implement BPE in plain Java (merge table as `Map<Pair, Integer>`); compare with DJL HuggingFace tokenizers / JTokkit |
+| 2. Attention | Scaled dot-product and multi-head attention in PyTorch | Scaled dot-product attention with `float[][]`, then with DJL `NDArray` |
+| 3. Model & training | Train a character- or BPE-level GPT in PyTorch; log loss and perplexity | Build the same small model with DJL (PyTorch engine) and train for a few epochs |
+| 4. Decoding | Greedy, temperature, top-k, nucleus sampling over logits | The same four strategies in Java over a `float[]` logit vector |
+| 5. Pretrained model | Run GPT-2 with Hugging Face Transformers | Run an ONNX-exported GPT-2 with ONNX Runtime Java and your own decoding loop |
+| 6. Hallucination probe | Ask out-of-distribution factual questions through an LLM API; log answers | Same probe through the vendor Java SDK; same output schema |
+
+**Exercises**
+- *Python:* Measure perplexity vs context length; ablate learned vs rotary (RoPE) positional encodings.
+- *Java:* Benchmark tokens/second of your ONNX decoding loop with JMH; profile allocation and reduce garbage.
+- *Cross-language:* Both BPE implementations must produce identical token IDs on the golden file (parity test).
 
 **Discussion:** Is hallucination a bug of training or an inevitable property of generative modeling? What does this imply for RAG?
 
@@ -156,7 +273,21 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Muennighoff et al., 2023 — *MTEB: Massive Text Embedding Benchmark*
 - Radford et al., 2021 — *Learning Transferable Visual Models From Natural Language Supervision (CLIP)*
 
-**Lab 2:** Train a bi-encoder with InfoNCE from a pretrained encoder; compare in-batch vs hard negatives; visualize embedding space (UMAP); evaluate on a BEIR subset.
+**Lab 2 — Embedding Models: Use, Train, Evaluate** · *Shared assets:* BEIR subset (e.g., SciFact, FiQA), one ONNX-exported embedding model
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Embed text | sentence-transformers `encode`; inspect pooling and normalization | Tokenize with DJL HF tokenizers, run the ONNX model with ONNX Runtime Java, implement mean pooling and L2 normalization yourself |
+| 2. Similarity | Cosine / dot / L2 with NumPy; study anisotropy | Same metrics with `float[]` and then the Vector API (SIMD); compare speed |
+| 3. InfoNCE | Implement InfoNCE with in-batch negatives in PyTorch; fine-tune a bi-encoder | Implement the InfoNCE forward pass in Java and verify the loss matches Python on a fixed batch |
+| 4. Hard negatives | Mine hard negatives with BM25 and retrain | Mine hard negatives with Lucene BM25; export training triples as JSONL for the Python trainer |
+| 5. Serve fine-tuned model | Export the fine-tuned model to ONNX | Load the exported model in Java and serve it behind a batching embedding service |
+| 6. Evaluate | Write TREC run files; score nDCG@10 with `ir_measures` | Write TREC run files from Java; implement nDCG@10 yourself and check against `trec_eval` |
+
+**Exercises**
+- *Python:* Compare in-batch vs hard negatives; plot Matryoshka truncation (dimension vs nDCG); UMAP visualization.
+- *Java:* Implement int8 and binary quantization of embeddings and measure recall loss and memory saved; measure batching throughput with virtual threads.
+- *Cross-language:* Java embeddings for 1,000 sentences must match Python's (cosine ≥ 0.9999) for the same ONNX model.
 
 **Discussion:** Why do embeddings that top MTEB sometimes underperform on a private domain corpus?
 
@@ -187,7 +318,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Nogueira & Cho, 2019 — *Passage Re-ranking with BERT*
 - Thakur et al., 2021 — *BEIR: A Heterogeneous Benchmark for Zero-shot IR*
 
-**Lab 3:** Build an inverted index and BM25 from scratch; compare against a dense retriever and a cross-encoder reranker on MS MARCO / BEIR; compute nDCG@10 and Recall@100 with paired significance tests.
+**Lab 3 — Search Engine from Scratch** · *Shared assets:* MS MARCO passage subset and BEIR subset, qrels, golden BM25 scores
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Text analysis | Write a tokenizer, stop-word filter, and Porter stemmer pipeline | Same pipeline by hand; then compare with Lucene `EnglishAnalyzer` |
+| 2. Inverted index | Dict-of-postings index with document frequencies and lengths | `HashMap<String, int[]>` postings with variable-byte compression |
+| 3. BM25 | Implement BM25 scoring with tunable k1 and b | Implement BM25; then index with Apache Lucene and `BM25Similarity` |
+| 4. Production toolkit | Pyserini (Python bindings over Lucene / Anserini) | Anserini / Lucene directly |
+| 5. Dense retrieval | Reuse Lab 2 embeddings; brute-force top-k | Reuse Lab 2 Java embedding service; brute-force top-k |
+| 6. Reranking | sentence-transformers `CrossEncoder` over top-100 | Cross-encoder ONNX model via ONNX Runtime Java over top-100 |
+| 7. Evaluation & significance | nDCG@10, Recall@100, MRR; paired randomization test with SciPy | Same metrics in Java; paired t-test with Apache Commons Math |
+
+**Exercises**
+- *Python:* Grid-search k1 and b; plot sensitivity on two BEIR datasets.
+- *Java:* Explain score differences between your BM25 and Lucene's (IDF variant, length-norm encoding); add WAND early termination and measure the speed-up.
+- *Cross-language:* Both from-scratch BM25 implementations must produce identical TREC run files on the golden queries.
 
 **Discussion:** Why is BM25 still a strong baseline? When do dense models fail (entities, rare terms, numbers)?
 
@@ -215,7 +361,21 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Subramanya et al., 2019 — *DiskANN*
 - Guo et al., 2020 — *Accelerating Large-Scale Inference with Anisotropic Vector Quantization (ScaNN)*
 
-**Lab 4:** Implement HNSW (simplified) and PQ from scratch; benchmark against FAISS; plot recall@10 vs latency vs memory; study the effect of filtering on recall.
+**Lab 4 — Approximate Nearest Neighbor Search** · *Shared assets:* 1M-vector embedding set with ground-truth neighbors
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Exact baseline | Brute-force k-NN with NumPy matrix multiply | Brute-force k-NN with the Vector API; multithreaded with virtual threads |
+| 2. HNSW from scratch | Layered graph, greedy search, neighbor selection heuristic | Same algorithm with primitive arrays (avoid boxing); concurrent reads |
+| 3. Product quantization | k-means codebooks, encoding, asymmetric distance tables | Same, using Smile k-means or your own |
+| 4. Libraries | FAISS (`IndexHNSWFlat`, `IndexIVFPQ`), hnswlib | Lucene HNSW (`KnnFloatVectorField`, `KnnFloatVectorQuery`), JVector |
+| 5. Benchmark harness | `time.perf_counter`, memory tracking; recall@10 vs QPS plots | JMH benchmarks with proper warm-up; recall@10 vs QPS vs heap |
+| 6. Filtered search | Pre- vs post-filtering with metadata | Lucene filtered k-NN queries |
+
+**Exercises**
+- *Python:* Measure how restrictive metadata filters degrade recall in post-filtering vs pre-filtering.
+- *Java:* Study the effect of JIT warm-up, GC choice (G1 vs ZGC), and thread count on tail latency.
+- *Cross-language:* Plot both HNSW implementations and both libraries on one Pareto chart; explain differences (GIL, JIT, memory layout).
 
 ---
 
@@ -246,7 +406,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Liu et al., 2024 — *Lost in the Middle: How Language Models Use Long Contexts*
 - Gao et al., 2023 — *Retrieval-Augmented Generation for LLMs: A Survey*
 
-**Lab 5:** Build a naive RAG system end-to-end with no framework (your BM25 + your embeddings + an LLM API); add citations; measure answer accuracy vs closed-book baseline on Natural Questions.
+**Lab 5 — Naive RAG, Four Ways** · *Shared assets:* Wikipedia subset, Natural Questions subset, prompt template, answer schema (JSONL)
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Load & chunk | Read corpus; fixed-size chunks with overlap | Same, using streams and records (`Chunk(id, docId, text, offset)`) |
+| 2. Index | Your BM25 (Lab 3) + your embeddings (Lab 2) | Your Java BM25 / Lucene + your Java embedding service |
+| 3. Retrieve | Top-k hybrid of the two | Top-k hybrid of the two |
+| 4. Prompt | Grounding + citation + abstention instructions | Same template loaded from the shared file |
+| 5. Generate | Vendor Python SDK; parse citations | Vendor Java SDK; parse citations into records |
+| 6. Rebuild with a framework | LlamaIndex or LangChain | LangChain4j (`EmbeddingStore`, `ContentRetriever`, `AiServices`) and Spring AI (`ChatClient`, `VectorStore`, RAG advisor) |
+| 7. Evaluate | Closed-book vs RAG accuracy on NQ | Same, writing predictions in the shared schema |
+
+**Exercises**
+- *Python:* Ablate context order (best-first, best-last, random) to reproduce the "lost in the middle" effect.
+- *Java:* Expose the RAG pipeline as a Spring Boot REST endpoint with streaming responses (server-sent events).
+- *Cross-language:* Compare the four implementations (Python scratch, Python framework, Java scratch, Java framework) on accuracy, latency, and lines of code; discuss what each framework hides.
 
 ---
 
@@ -271,7 +446,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Anthropic, 2024 — *Introducing Contextual Retrieval* (technical blog)
 - Chen et al., 2023 — *Dense X Retrieval: What Retrieval Granularity Should We Use?* (propositions)
 
-**Lab 6:** Build an ingestion pipeline for a messy corpus (PDFs with tables); run a controlled ablation of 5 chunking strategies × 2 chunk sizes; report retrieval recall and answer quality with confidence intervals.
+**Lab 6 — Ingestion Pipeline & Chunking Ablation** · *Shared assets:* messy PDF corpus (tables, scans, multi-column), QA set with gold evidence spans
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Parse | PyMuPDF / pdfplumber; Docling or unstructured for layout | Apache Tika and PDFBox; layout-aware text extraction |
+| 2. Tables & OCR | pdfplumber tables; OCR with Tesseract (pytesseract) | Tabula-java for tables; Tess4J for OCR |
+| 3. Chunker interface | `Chunker` Protocol with 5 strategies (fixed, recursive, sentence, semantic, heading-aware) | `sealed interface Chunker` with 5 implementations |
+| 4. Contextual enrichment | Prepend LLM-generated document context to each chunk | Same, with parallel LLM calls on virtual threads |
+| 5. Deduplication | MinHash with `datasketch` | Implement MinHash + LSH banding yourself |
+| 6. Incremental ingestion | Content hashes; re-embed only changed chunks | Same; store chunks with ACL metadata in Lucene or pgvector (JDBC) |
+| 7. Ablation | 5 strategies × 2 sizes; recall@k and answer quality with bootstrap CIs | Same ablation through the Java pipeline |
+
+**Exercises**
+- *Python:* Implement late chunking and compare with contextual enrichment.
+- *Java:* Build the pipeline as a streaming job (Spring Batch or plain executors) that resumes after failure.
+- *Cross-language:* Score table-extraction accuracy of the Python and Java parsers on the same 30 PDFs; report which parser wins on which document type.
 
 ---
 
@@ -300,7 +490,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Carbonell & Goldstein, 1998 — *Maximal Marginal Relevance*
 - Khattab et al., 2023 — *DSPy: Compiling Declarative LM Calls into Self-Improving Pipelines*
 
-**Lab 7:** Extend Lab 5 with hybrid search + RRF + reranker + query rewriting; evaluate on HotpotQA (multi-hop); perform a full ablation table showing each component's marginal contribution.
+**Lab 7 — Advanced Retrieval Stack** · *Shared assets:* HotpotQA subset, ablation table template
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Hybrid + RRF | Implement score normalization and Reciprocal Rank Fusion | Same; then compare with OpenSearch/Elasticsearch hybrid queries via the Java client |
+| 2. Reranking | Cross-encoder and LLM listwise reranker | Cross-encoder (ONNX) and LLM listwise reranker |
+| 3. Query transformation | Rewriting, multi-query, HyDE, step-back via LLM | Same, with structured LLM output into records |
+| 4. Decomposition | Self-Ask style sub-question loop for multi-hop | Same loop |
+| 5. Routing | Classifier that picks index / no retrieval | Same; implement as a `switch` over a sealed `Route` type |
+| 6. Framework version | LlamaIndex query engines; DSPy modules | LangChain4j `RetrievalAugmentor` (`QueryTransformer`, `QueryRouter`, `ContentAggregator`); Spring AI advisors |
+| 7. Ablation | Add one component at a time; marginal gains with CIs | Same ablation |
+
+**Exercises**
+- *Python:* Use DSPy to optimize the query-rewriting prompt and measure the gain over a hand-written prompt.
+- *Java:* Run multi-query retrieval in parallel with `CompletableFuture` (or structured concurrency), with per-call timeouts and partial-result handling.
+- *Cross-language:* The two ablation tables should agree within confidence intervals; investigate any component where they disagree.
 
 ---
 
@@ -329,7 +534,23 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Edge et al., 2024 — *From Local to Global: A Graph RAG Approach to Query-Focused Summarization*
 - Xu, Shi & Choi, 2024 — *RECOMP: Improving RAG with Compression and Selective Augmentation*
 
-**Lab 8:** Reproduce one architecture (Self-RAG-style critique, CRAG, RAPTOR, or GraphRAG) on a shared corpus; compare against your Lab 7 system on local *and* global (sensemaking) questions.
+**Lab 8 — Reproduce an Advanced RAG Architecture** · *Shared assets:* shared corpus, local and global (sensemaking) question sets
+
+Students implement **CRAG** in both languages and pick **one** of RAPTOR or GraphRAG to implement in both.
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Control flow as a state machine | CRAG as a LangGraph state graph (retrieve → grade → correct / web-search → generate) | CRAG as an explicit state machine: `sealed interface State` + records + `switch` pattern matching; then with LangChain4j |
+| 2. Retrieval grader | LLM grader with structured output (Pydantic) | LLM grader with structured output into records (Jackson + JSON Schema) |
+| 3a. RAPTOR | Embed chunks → UMAP + Gaussian mixture clustering (scikit-learn) → recursive summaries | Clustering with Smile (GMM / k-means) → recursive summaries |
+| 3b. GraphRAG | LLM entity/relation extraction → networkx graph → Leiden communities (igraph / graspologic) → community summaries | LLM extraction → JGraphT or Neo4j (Java driver) → Louvain/Leiden via Neo4j Graph Data Science → community summaries |
+| 4. Query modes | Local (entity) and global (community map-reduce) search | Same two modes |
+| 5. Evaluate | Compare vs Lab 7 on local and global questions | Same evaluation in the shared schema |
+
+**Exercises**
+- *Python:* Add Self-RAG-style critique (relevance, support, usefulness scores) to your CRAG graph.
+- *Java:* Persist the knowledge graph in Neo4j and implement graph traversal (Cypher) as a retrieval method.
+- *Cross-language:* Run both state machines on the same 50 questions and diff the state transitions taken; explain divergences.
 
 **Seminar:** Student-led critical reviews of 2–3 recent RAG papers: claims, baselines, and threats to validity.
 
@@ -360,7 +581,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Petroni et al., 2021 — *KILT: a Benchmark for Knowledge Intensive Language Tasks*
 - Miller, 2024 — *Adding Error Bars to Evals: A Statistical Approach to LM Evaluations*
 
-**Lab 9:** Build an evaluation harness: 200-item domain test set (with unanswerable items), an LLM judge validated against 50 human labels (report κ), and a statistical comparison of three RAG variants.
+**Lab 9 — A Trustworthy Evaluation Harness** · *Shared assets:* domain corpus, prediction/judgment JSONL schemas, human-label template
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Test set | Generate 200 candidate questions with an LLM (incl. unanswerable); filter and stratify | Same generator in Java; write the same JSONL format |
+| 2. Retrieval metrics | Context recall/precision against gold evidence | Same metrics as a small Java library |
+| 3. LLM judge | Faithfulness and relevance rubrics; structured verdicts with Pydantic | Same rubrics; structured verdicts into records |
+| 4. Judge validation | Collect 50 human labels; Cohen's κ with scikit-learn | Implement Cohen's κ and Krippendorff's α yourself |
+| 5. Frameworks | Compare your judge with RAGAS | Run the judge as JUnit 5 `@ParameterizedTest` cases so evaluations run in CI |
+| 6. Statistics | Bootstrap CIs and paired tests with SciPy | Bootstrap and paired tests with Apache Commons Math |
+| 7. Report | Compare three RAG variants | Same three variants |
+
+**Exercises**
+- *Python:* Measure LLM-judge position and verbosity bias by swapping and padding answers.
+- *Java:* Make the harness fail a build when faithfulness drops by more than a set threshold (regression gate).
+- *Cross-language:* Cross-evaluation — run the Python harness on the Java system's predictions and vice versa; both harnesses must report the same numbers within rounding.
 
 ---
 
@@ -385,7 +621,24 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Hu et al., 2022 — *LoRA*; Dettmers et al., 2023 — *QLoRA*
 - Ovadia et al., 2024 — *Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs*
 
-**Lab 10:** Generate synthetic queries for your corpus, fine-tune an embedding model with mined hard negatives, and quantify the gain; LoRA-fine-tune a small generator with RAFT-style data and measure faithfulness.
+**Lab 10 — Domain Adaptation of Retriever and Generator** · *Shared assets:* domain corpus, held-out test set from Lab 9
+
+This lab follows a common industry split: the **Java track owns the data and serving pipeline**,
+the **Python track owns training**. Every student does both halves.
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Synthetic queries | InPars-style query generation with an LLM | Same generator as a concurrent Java pipeline (virtual threads, rate limiting, retries) |
+| 2. Filtering & hard negatives | Filter with a cross-encoder; mine negatives with BM25 / dense retrieval | Filter and mine negatives with Lucene; detect likely false negatives |
+| 3. Fine-tune retriever | sentence-transformers fine-tuning with mined negatives | — (consumes the training triples exported in step 2) |
+| 4. Generator fine-tuning | LoRA / QLoRA with PEFT + TRL on RAFT-style data (with distractor documents) | Build the RAFT dataset (question, oracle doc, distractors, answer) in Java |
+| 5. Export & serve | Export retriever to ONNX; serve the LoRA-merged generator with vLLM | Load the fine-tuned retriever via ONNX Runtime Java; call the vLLM server from Java |
+| 6. Evaluate | nDCG and faithfulness vs base models | Same evaluation through the Java pipeline |
+
+**Exercises**
+- *Python:* Ablate the number of distractor documents in RAFT training and its effect on faithfulness.
+- *Java:* Hot-swap the base vs fine-tuned retriever at runtime and run an A/B comparison in the service.
+- *Cross-language:* Confirm the ONNX-exported retriever gives identical rankings in Python and Java on the test set.
 
 ---
 
@@ -415,7 +668,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Wang et al., 2024 — *A Survey on Large Language Model based Autonomous Agents*
 - Anthropic, 2024 — *Building Effective Agents* (engineering essay)
 
-**Lab 11:** Implement a ReAct agent from scratch (no framework) with a calculator, search, and Python tool; log full trajectories; compare against chain-of-thought-only on a multi-step QA set.
+**Lab 11 — ReAct Agent from Scratch** · *Shared assets:* multi-step QA set, trajectory JSONL schema
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Agent loop | `while` loop: model → parse action → run tool → append observation; step limit | Same loop; agent state as an immutable record, actions as a sealed type |
+| 2. Tool registry | Functions + Pydantic models → JSON Schema tool definitions | `Tool` interface + annotated methods; generate JSON Schema from records (victools / Jackson) |
+| 3. Tools | Calculator, search (your Lab 7 retriever), Python code runner in a subprocess sandbox | Calculator, search (your Java retriever), Java code runner using the JShell API (`jdk.jshell`) in a separate process |
+| 4. Native function calling | Vendor SDK tool-use API | Vendor Java SDK tool-use API |
+| 5. Trajectory logging | Log each step to JSONL in the shared schema | Same schema |
+| 6. Framework version | LangGraph prebuilt ReAct agent | LangChain4j `AiServices` with `@Tool` methods; Spring AI tool calling |
+| 7. Evaluate | ReAct vs chain-of-thought-only accuracy and cost | Same comparison |
+
+**Exercises**
+- *Python:* Add a self-check step before the final answer; measure the effect on accuracy and cost.
+- *Java:* Enforce per-tool timeouts and a total token budget; make the agent recover from tool exceptions.
+- *Cross-language:* Replay a Python trajectory through the Java agent's tools (and vice versa) to check tool behavior is identical.
 
 ---
 
@@ -441,7 +709,21 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Wang et al., 2024 — *Executable Code Actions Elicit Better LLM Agents (CodeAct)*
 - Model Context Protocol specification (modelcontextprotocol.io)
 
-**Lab 12:** Build an MCP server exposing your RAG index and two domain tools; connect it to an agent; study how tool-description quality affects tool-selection accuracy (controlled experiment).
+**Lab 12 — MCP Servers and Cross-Language Tool Interoperability** · *Shared assets:* tool-selection benchmark (requests + correct tool)
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Structured outputs | Pydantic schemas; validation and repair loop | Records + JSON Schema; Jackson validation and repair loop |
+| 2. MCP server | MCP Python SDK (FastMCP): expose your RAG search as a tool and the corpus as resources | MCP Java SDK or Spring AI MCP server starter: expose the same tool and resources |
+| 3. Transports | stdio and Streamable HTTP | stdio and Streamable HTTP |
+| 4. MCP client | Agent connects to MCP servers and lists tools dynamically | Agent connects with the MCP Java client (or LangChain4j MCP support) |
+| 5. Human approval | Approval gate before any write-action tool | Same gate, implemented as an interceptor around tool execution |
+| 6. Tool-description experiment | Vary description quality; measure tool-selection accuracy | Same experiment |
+
+**Exercises**
+- *Python:* Add a tool-retrieval step when more than 50 tools are available and measure accuracy vs offering all tools.
+- *Java:* Add authentication and per-tool authorization to the HTTP MCP server.
+- *Cross-language:* **Interop test** — the Python agent uses the Java MCP server and the Java agent uses the Python MCP server; both must pass the same tool-selection benchmark.
 
 ---
 
@@ -471,7 +753,21 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Kambhampati et al., 2024 — *LLMs Can't Plan, But Can Help Planning in LLM-Modulo Frameworks*
 - Snell et al., 2024 — *Scaling LLM Test-Time Compute Optimally*
 
-**Lab 13:** Implement self-consistency, ToT (BFS), and Reflexion on a puzzle/planning benchmark; plot accuracy vs compute (tokens) to characterize the test-time scaling curve of each method.
+**Lab 13 — Reasoning Methods and Test-Time Scaling** · *Shared assets:* puzzle/planning benchmark (e.g., Game of 24, Blocksworld), token-accounting schema
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Chain-of-thought baseline | Zero-shot and few-shot CoT | Same prompts |
+| 2. Self-consistency | Sample N paths in parallel with `asyncio.gather`; majority vote | Sample N paths in parallel on virtual threads; majority vote |
+| 3. Tree-of-Thoughts | BFS over thoughts with an LLM value function | Same, with a `PriorityQueue` of thought nodes |
+| 4. Reflexion | Episodic reflection memory across attempts | Same |
+| 5. Classical planner hybrid | Generate PDDL with an LLM; solve with a planner; validate the plan | Same pipeline, calling the planner as a subprocess |
+| 6. Scaling curves | Accuracy vs tokens with matplotlib | Export CSV and plot with XChart or the shared plotting notebook |
+
+**Exercises**
+- *Python:* Add a learned or LLM verifier for best-of-N and compare with majority vote.
+- *Java:* Implement LATS-style Monte Carlo Tree Search with a configurable compute budget.
+- *Cross-language:* Overlay both tracks' scaling curves; any difference should be explained by sampling variance (check with CIs).
 
 ---
 
@@ -496,7 +792,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Zhang et al., 2024 — *A Survey on the Memory Mechanism of LLM-based Agents*
 - Maharana et al., 2024 — *Evaluating Very Long-Term Conversational Memory of LLM Agents (LoCoMo)*
 
-**Lab 14:** Add episodic + semantic memory to your Lab 11 agent; run a 50-session simulated user study; measure recall accuracy, contradiction rate, and token cost under three memory policies.
+**Lab 14 — Agent Memory Systems** · *Shared assets:* simulated-user persona scripts, memory-probe question set
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Working memory | Context compaction: summarize old turns when near the token limit | Same compaction policy |
+| 2. Episodic memory | SQLite + vector index of past interactions | PostgreSQL + pgvector via JDBC (Testcontainers for tests) |
+| 3. Semantic memory | LLM extracts facts into a key–value / triple store | Same extraction into a JPA / JDBC fact table |
+| 4. Retrieval scoring | recency × importance × relevance (Generative Agents) | Same scoring function |
+| 5. Consolidation & forgetting | Periodic merge of duplicates; decay policy | Same, as a scheduled job (`ScheduledExecutorService` or Spring `@Scheduled`) |
+| 6. Framework comparison | LangGraph memory store | LangChain4j `ChatMemory` / `ChatMemoryStore` |
+| 7. Simulated user study | 50 sessions with three memory policies | Same study |
+
+**Exercises**
+- *Python:* Measure contradiction rate when user facts change over time (e.g., the user moves city).
+- *Java:* Add per-user memory isolation and a "forget me" deletion endpoint; prove deletion with tests.
+- *Cross-language:* Both tracks use one shared memory database schema; the Java agent must correctly recall facts written by the Python agent.
 
 ---
 
@@ -522,7 +833,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Wei et al., 2024 — *Long-form Factuality in LLMs (SAFE)*
 - Singh et al., 2025 — *Agentic Retrieval-Augmented Generation: A Survey*
 
-**Lab 15:** Build a deep-research agent (planner + parallel searcher sub-agents + synthesizer + citation verifier); evaluate factual precision of generated reports against your static RAG system from Module 8.
+**Lab 15 — Deep-Research Agent** · *Shared assets:* research-question set, report schema with claim-level citations
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Retrieval as a tool | Local RAG index and web search as agent tools | Same tools, exposed through your Lab 12 MCP server |
+| 2. Planner | LLM produces a research plan (sub-questions) as structured output | Same, into a `ResearchPlan` record |
+| 3. Parallel sub-agents | One searcher per sub-question with `asyncio.TaskGroup` | One searcher per sub-question with `StructuredTaskScope` (preview) or an `ExecutorService` on virtual threads |
+| 4. Stopping criteria | Budget (tokens, steps) and information-gain heuristic | Same |
+| 5. Synthesizer | Long-form report with inline citations | Same |
+| 6. Citation verifier | Split the report into atomic claims; check each against its cited source | Same verifier |
+| 7. Evaluate | FActScore-style factual precision vs the Module 8 system | Same evaluation |
+
+**Exercises**
+- *Python:* Ablate the number of parallel sub-agents at a fixed token budget.
+- *Java:* Make the sub-agents cancellable: when the budget runs out, cancel in-flight searches cleanly and synthesize from partial results.
+- *Cross-language:* Mixed system — Python planner and synthesizer with Java searcher sub-agents, connected over MCP or HTTP.
 
 ---
 
@@ -549,7 +875,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Du et al., 2023 — *Improving Factuality and Reasoning through Multiagent Debate*
 - Cemri et al., 2025 — *Why Do Multi-Agent LLM Systems Fail?*
 
-**Lab 16:** Compare single-agent, orchestrator–worker, and debate configurations on the same task suite at matched token budgets; annotate failures using the MAS failure taxonomy.
+**Lab 16 — Multi-Agent Topologies at Matched Compute** · *Shared assets:* task suite, failure-annotation template (MAS failure taxonomy)
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Message passing from scratch | Agents as asyncio tasks with `asyncio.Queue` mailboxes | Agents as virtual threads with `BlockingQueue` mailboxes (actor style) |
+| 2. Orchestrator–worker | Orchestrator delegates sub-tasks and merges results | Same |
+| 3. Debate | N agents argue for R rounds; judge decides | Same |
+| 4. Framework version | AutoGen or LangGraph multi-agent graphs | LangChain4j agentic workflows (supervisor / sequential / parallel) or Google ADK for Java |
+| 5. Token accounting | Count tokens per agent and per message | Same |
+| 6. Compare | Single agent vs orchestrator–worker vs debate at equal budget | Same comparison |
+| 7. Failure annotation | Label 30 failed runs with the taxonomy | Same |
+
+**Exercises**
+- *Python:* Vary the debate size (agents × rounds) and find where accuracy stops improving.
+- *Java:* Add supervision: restart a crashed or stuck worker agent and resume its task.
+- *Cross-language:* Agents in different languages cooperate — a Python orchestrator calls Java worker agents through the A2A protocol (or MCP).
 
 ---
 
@@ -574,7 +915,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Yang et al., 2024 — *SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering*
 - Ahn et al., 2022 — *Do As I Can, Not As I Say (SayCan)*
 
-**Lab 17:** Build a coding agent in a Docker sandbox that resolves issues from a SWE-bench-Lite subset; experiment with agent–computer interface design (file viewer, search, edit tools) and measure resolve rate.
+**Lab 17 — Coding and Browser Agents in Sandboxes** · *Shared assets:* issue subsets from SWE-bench Lite (Python repositories) and a Java issue benchmark (e.g., SWE-bench-java / Multi-SWE-bench Java split)
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Sandbox | Docker containers via the Docker SDK for Python | Docker containers via Testcontainers or docker-java |
+| 2. Agent–computer interface | File viewer, search, line-range edit, run-tests tools | Same tools |
+| 3. Code understanding | AST navigation with Python's `ast` module | AST navigation with JavaParser |
+| 4. Build & test | Run `pytest` inside the sandbox | Run Maven / Gradle tests inside the sandbox |
+| 5. Target benchmark | Python issues (SWE-bench Lite subset) | Java issues (Java benchmark subset) |
+| 6. Browser agent (mini) | Playwright for Python on a local web app | Playwright for Java on the same web app |
+| 7. Evaluate | Resolve rate, cost, steps | Same metrics |
+
+**Exercises**
+- *Python:* Compare three interface designs (whole-file vs windowed viewer, search vs no search) on resolve rate.
+- *Java:* Use compiler errors as feedback: run `javac` after each edit and feed diagnostics back to the agent.
+- *Cross-language:* Run one agent on both benchmarks; analyse which failure modes are language-specific (e.g., type errors in Java, import errors in Python).
 
 ---
 
@@ -600,7 +956,25 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Chen et al., 2023 — *FireAct: Toward Language Agent Fine-tuning*; Zeng et al., 2023 — *AgentTuning*
 - Skalse et al., 2022 — *Defining and Characterizing Reward Hacking*
 
-**Lab 18:** Fine-tune a small open model on successful agent trajectories (behavior cloning), then apply GRPO with a verifiable reward on a tool-use task; compare against prompting baselines; inspect for reward hacking.
+**Lab 18 — Training an Agent Policy** · *Shared assets:* tool-use task with a verifiable reward, environment API specification (HTTP/gRPC)
+
+As in Lab 10, the **Java track builds the environment and reward service** and the
+**Python track builds the trainer**; every student does both halves and connects them.
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Environment | Gym-style wrapper client (`reset`, `step`) | Environment server in Java (Spring Boot or Javalin): task state, tool execution, episode limits |
+| 2. Verifiable reward | — (calls the reward service) | Reward service: checks final answers and tool-call validity; logs every reward decision |
+| 3. Trajectory collection | Roll out a base model against the Java environment | Store trajectories (JSONL / database) with episode metadata |
+| 4. Behavior cloning | SFT on successful trajectories with TRL | Filter trajectories (success, length, diversity) and export the SFT dataset |
+| 5. RL | GRPO with TRL using rewards from the Java service | Scale the environment: concurrent episodes on virtual threads |
+| 6. Evaluate | Compare prompted, SFT, and GRPO policies | Serve the trained policy (vLLM) and run evaluation episodes from Java |
+| 7. Reward hacking audit | Inspect high-reward trajectories by hand | Add reward checks that close any exploit found |
+
+**Exercises**
+- *Python:* Ablate the KL coefficient and group size in GRPO; report reward and held-out accuracy.
+- *Java:* Implement a deterministic replay mode so any episode can be reproduced exactly from its seed.
+- *Cross-language:* Load-test the Java environment with the Python trainer at increasing parallelism and find the bottleneck.
 
 ---
 
@@ -627,7 +1001,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Kapoor et al., 2024 — *AI Agents That Matter*
 - Miller, 2024 — *Adding Error Bars to Evals*
 
-**Lab 19:** Re-evaluate two of your agents on τ-bench-style tasks with k=8 trials each; report pass@1, pass^k, cost, and bootstrap CIs; write a one-page "evaluation card."
+**Lab 19 — Rigorous Agent Evaluation** · *Shared assets:* τ-bench-style tasks with simulated users, evaluation-card template
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Simulated user | LLM user simulator driven by a persona and goal | Same simulator |
+| 2. Repeated trials | k = 8 trials per task, run in parallel | Same, on virtual threads |
+| 3. Metrics | pass@1, pass^k, cost, steps with pandas | Same metrics in Java; results written to the shared CSV schema |
+| 4. Trajectory grading | LLM grader over trajectories | Same grader |
+| 5. Uncertainty | Bootstrap CIs; paired comparison of two agents | Same, with Apache Commons Math |
+| 6. Reproducibility | Pin model versions, seeds, and environment snapshot | Same; record them in the run metadata |
+| 7. Evaluation card | One-page summary of results and limitations | Same |
+
+**Exercises**
+- *Python:* Find and fix at least one grader error or ambiguous task in the benchmark; report the effect on scores.
+- *Java:* Make the evaluation suite runnable as a Gradle/Maven task in CI that publishes the evaluation card.
+- *Cross-language:* Evaluate the Python and Java versions of your Lab 11 agent with the same harness; are they statistically different?
 
 ---
 
@@ -656,7 +1045,22 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Ruan et al., 2024 — *Identifying the Risks of LM Agents with an LM-Emulated Sandbox (ToolEmu)*
 - OWASP Top 10 for LLM Applications
 
-**Lab 20:** Red-team your Lab 15 agent with indirect injections planted in the corpus; implement two defenses; measure attack success rate vs utility degradation.
+**Lab 20 — Red-Teaming and Defending Agentic RAG** · *Shared assets:* injection payload library, poisoned-document set, utility task set
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Threat model | Write the threat model for your Lab 15 agent | Same template |
+| 2. Attacks | Plant indirect injections and poisoned documents in the corpus | Same attacks on the Java agent |
+| 3. Benchmark | Run AgentDojo-style scenarios | Port 20 scenarios as JUnit 5 security tests |
+| 4. Defense A: privilege separation | Quarantined LLM reads untrusted content; privileged LLM never sees it raw | Same pattern; enforce with separate service classes |
+| 5. Defense B: tool permissions | Capability checks via decorators; allowlisted domains for outbound calls | Capability tokens enforced by the type system; Spring Security method-level authorization around tools |
+| 6. Output filtering | Block exfiltration channels (markdown images, unknown links) | Same filter |
+| 7. Measure | Attack success rate vs utility loss | Same metrics |
+
+**Exercises**
+- *Python:* Automate attack generation with an attacker LLM and measure how quickly defenses are bypassed.
+- *Java:* Add an audit log of every tool call with its trust level and approval decision.
+- *Cross-language:* Attack the Java agent with payloads found against the Python agent (and vice versa); do the defenses generalize?
 
 ---
 
@@ -681,7 +1085,24 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Chen, Zaharia & Zou, 2023 — *FrugalGPT: How to Use LLMs While Reducing Cost and Improving Performance*
 - Sculley et al., 2015 — *Hidden Technical Debt in Machine Learning Systems*
 
-**Lab 21:** Deploy your RAG agent as a containerized API with tracing, caching, a CI evaluation gate, and a cost dashboard; load-test and report p50/p95 latency and $/query.
+**Lab 21 — Production Deployment in Both Stacks** · *Shared assets:* load-test scenarios, shared OpenAPI specification, CI template
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Service | FastAPI + uvicorn implementing the shared OpenAPI spec | Spring Boot (or Quarkus) implementing the same spec |
+| 2. Streaming | Server-sent events | Server-sent events (Spring WebFlux or MVC `SseEmitter`) |
+| 3. Caching | Prompt caching + semantic cache (Redis) | Same, with a Redis Java client |
+| 4. Resilience | Retries with backoff (tenacity), timeouts, circuit breaker | Resilience4j retries, timeouts, circuit breaker, bulkheads |
+| 5. Durable agents | Temporal Python SDK for long-running agent workflows | Temporal Java SDK for the same workflows |
+| 6. Observability | OpenTelemetry Python: one span per LLM and tool call | OpenTelemetry Java agent + Micrometer metrics |
+| 7. Packaging | Docker image | Docker image; optional GraalVM native image for fast start-up |
+| 8. CI evaluation gate | GitHub Actions runs the Lab 9 harness on every pull request | Same workflow, Gradle/Maven job |
+| 9. Load test | Locust or k6 | Gatling or k6 |
+
+**Exercises**
+- *Python:* Add a model cascade (small model first, escalate when uncertain) and measure $/query vs quality.
+- *Java:* Tune the JVM (heap, GC, virtual-thread pinning checks) and report the effect on p95 latency.
+- *Cross-language:* Run both services against the same load test and dashboard; compare p50/p95 latency, throughput, memory, and $/query, and write a one-page recommendation on which stack to use for what.
 
 ---
 
@@ -703,6 +1124,17 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 - Dodge et al., 2019 — *Show Your Work: Improved Reporting of Experimental Results*
 - Pineau et al., 2021 — *Improving Reproducibility in Machine Learning Research (NeurIPS Reproducibility Program)*
 
+**Workshop — Reproducible research in two languages**
+
+| Step | Python track | Java track |
+|---|---|---|
+| 1. Pin the environment | `uv.lock` / `requirements.txt` with exact versions; Docker image | Maven/Gradle lockfile or dependency versions pinned; Docker image |
+| 2. Configuration | Typed experiment configs (Pydantic / Hydra) | Typed experiment configs (records loaded from YAML/JSON) |
+| 3. Experiment tracking | MLflow or W&B Python client | MLflow REST API or the W&B integration from Java |
+| 4. Artifact release | Package + scripts that regenerate every table and figure | Same; publish runnable JAR + scripts |
+
+**Exercise:** Swap capstone repositories with another team; each team must reproduce one headline number from the other team's code in its primary language.
+
 **Seminar:** Mock program committee — students review each other's capstone drafts using a NeurIPS/ACL-style review form.
 
 ---
@@ -711,6 +1143,11 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 
 **Goal:** Produce an original, rigorous contribution to RAG and/or agent research, written as an
 8-page conference-style paper (ACL / NeurIPS format) with released code.
+
+**Language requirement:** The research experiments may use either language. The final system
+must include at least one substantial component in the *other* language (e.g., Python
+experiments with a Java production service, or a Java system with a Python training or analysis
+component), connected through a documented interface (MCP, A2A, REST/gRPC, or ONNX).
 
 **Example project directions**
 1. A new chunking or contextualization method with controlled ablations across ≥3 corpora
@@ -742,15 +1179,26 @@ Each module contains: **Learning objectives · Topics · Key readings · Lab · 
 
 | Component | Weight |
 |---|---|
-| Labs (best 18 of 21, auto-graded + written analysis) | 30% |
+| Labs — primary language track (best 18 of 21, auto-graded + written analysis) | 22% |
+| Labs — secondary language track + cross-language exercises | 13% |
 | Paper seminars (presentations + critical reviews) | 10% |
-| Midterm exam (Parts I–II: theory, derivations, system design) | 15% |
-| Capstone research project | 40% |
+| Midterm exam (Parts I–II: theory, derivations, system design; code questions in Python *and* Java) | 15% |
+| Capstone research project | 35% |
 | Participation (discussions, peer review quality) | 5% |
 
+**Language tracks:** Each student picks a **primary track** (Python or Java) and completes every
+lab in it. In the **secondary track**, students complete all cross-language exercises plus full
+implementations of five core labs: **Lab 3** (search engine), **Lab 5** (naive RAG),
+**Lab 11** (ReAct agent), **Lab 12** (MCP), and **Lab 21** (deployment). Labs 10 and 18 are
+split by design, so both halves are required of everyone.
+
 **Lab report standard:** Every lab report must contain a hypothesis, setup, results table with
-confidence intervals, at least one ablation, an error analysis of ≥20 failure cases, and a
-limitations paragraph.
+confidence intervals, at least one ablation, an error analysis of ≥20 failure cases, a
+limitations paragraph, and a short **Python vs Java comparison** (correctness parity,
+performance, and developer effort).
+
+**Code standard:** Python code passes `ruff` and `pytest`; Java code passes `mvn verify` /
+`gradle check` with JUnit 5 tests. Both must pass the lab's shared acceptance tests.
 
 ---
 
@@ -758,7 +1206,7 @@ limitations paragraph.
 
 | Week | Modules | Lecture focus | Lab | Milestone |
 |---|---|---|---|---|
-| 0 | 0 | Refresher (self-study) | Environment setup | — |
+| 0 | 0 | Math refresher; Python & Java bootcamp | Environment setup in both languages | Choose primary track |
 | 1 | 1 | LLM foundations | Lab 1 mini-GPT | — |
 | 2 | 2 | Embeddings & contrastive learning | Lab 2 | — |
 | 3 | 3 | Information retrieval | Lab 3 BM25 vs dense | — |
@@ -798,16 +1246,16 @@ limitations paragraph.
 
 # Lab Environment & Tooling
 
-| Category | Tools (taught after from-scratch implementations) |
-|---|---|
-| Core | Python 3.11+, PyTorch, Hugging Face Transformers / Datasets, Jupyter |
-| Retrieval | rank_bm25 / Pyserini, FAISS, a vector database (e.g., Qdrant, Weaviate, pgvector, Milvus) |
-| Embeddings & rerankers | sentence-transformers, open embedding & cross-encoder models |
-| LLM access | Commercial LLM APIs and open-weight models served via vLLM / Ollama |
-| Agent frameworks (survey, comparative) | LangGraph, LlamaIndex, DSPy, AutoGen, vendor agent SDKs, MCP SDKs |
-| Evaluation | RAGAS, custom harnesses, pytest, bootstrap statistics (scipy / numpy) |
-| Training | PEFT (LoRA/QLoRA), TRL (SFT, DPO, GRPO), accelerate |
-| Ops | Docker, OpenTelemetry-compatible tracing, CI (GitHub Actions), experiment tracking (e.g., MLflow, W&B) |
+The full Python ↔ Java library map is in [Section 5](#ecosystem-map). Baseline requirements:
+
+| Category | Python track | Java track |
+|---|---|---|
+| Runtime & build | Python 3.11+, uv | JDK 21+ (LTS), Maven or Gradle |
+| IDE | VS Code or PyCharm, Jupyter | IntelliJ IDEA or VS Code (Java extensions), JShell |
+| Shared services (Docker Compose) | PostgreSQL + pgvector, Qdrant, OpenSearch, Redis, Neo4j, Jaeger (tracing) | Same services — both tracks use one shared `docker-compose.yml` |
+| LLM access | Commercial LLM APIs; open-weight models served with vLLM / Ollama (OpenAI-compatible HTTP) | Same endpoints, called from Java |
+| Shared data formats | JSONL (corpora, predictions, trajectories), TREC run files, CSV metrics, ONNX models | Same |
+| CI | GitHub Actions: Python job (ruff, pytest, eval gate) | GitHub Actions: Java job (build, JUnit, eval gate) |
 
 **Compute:** Labs are designed to run on a single 24 GB GPU or free-tier cloud notebooks; capstones may request additional credits.
 
@@ -815,11 +1263,12 @@ limitations paragraph.
 
 # Course Policies
 
-- **Reproducibility:** All lab and project code must be committed to Git with pinned dependencies and a `README` describing how to reproduce every reported number.
+- **Reproducibility:** All lab and project code must be committed to Git with pinned dependencies (Python lockfile; pinned Maven/Gradle versions) and a `README` describing how to reproduce every reported number in each language.
+- **Repository layout:** Each lab lives in `modules/NN-name/` with `python/`, `java/`, and `shared/` (specs, datasets, acceptance tests) subfolders.
 - **AI-assistant use:** Permitted for coding with disclosure; all analysis, writing, and claims are the student's responsibility. Undisclosed generated text in reports is an integrity violation.
 - **Data ethics:** Use only datasets with appropriate licenses; never place personal data in prompts sent to third-party services without consent; follow responsible-disclosure norms for any security findings.
 - **Collaboration:** Labs individual; capstones in teams of 1–3 with a contribution statement.
 
 ---
 
-*Version 1.0 — Outline. Detailed lecture notes, slides, lab notebooks, and problem sets will be developed per module in subsequent iterations.*
+*Version 1.1 — Outline with parallel Python and Java tracks. Detailed lecture notes, slides, lab notebooks / Java projects, and problem sets will be developed per module in subsequent iterations.*
